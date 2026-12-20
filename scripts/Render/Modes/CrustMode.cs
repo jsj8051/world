@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading;
 using Godot;
 using World.Data;
 using World.Logic;
@@ -45,13 +46,12 @@ public sealed class CrustMode : MapMode
 	internal const int ConstructionVariant = 1;
 	internal const int CrustOnlyVariant = 2;
 
-	readonly IWorldFactsSource _p;
 	WorldFacts _facts;
 	Color[] _colors;
 	int _variant;
 	int _builtVariant = -1;
 
-	public CrustMode(IWorldFactsSource p) => _p = p;
+	public CrustMode(IWorldFactsSource source) : base(source) { }
 
 	public override string Name => "地壳";
 
@@ -76,15 +76,16 @@ public sealed class CrustMode : MapMode
 	/// <summary>本帧使用的构造场（判读用；未重烘前为 null）。</summary>
 	public TectonicInfluenceSet Influence { get; private set; }
 
-	public override void BeginBake()
+	public override void BeginBake(CancellationToken token = default)
 	{
-		WorldFacts facts = _p.Facts;
+		token.ThrowIfCancellationRequested();
+		WorldFacts facts = Facts;
 		if (facts == null) return;
 		if (ReferenceEquals(_facts, facts) && _colors != null && _builtVariant == _variant) return;
 
+		_colors = BuildColors(facts, facts.Tectonic, _variant, token);
 		_facts = facts;
 		Influence = facts.Tectonic;
-		_colors = BuildColors(facts, Influence, _variant);
 		_builtVariant = _variant;
 	}
 
@@ -94,7 +95,7 @@ public sealed class CrustMode : MapMode
 		return _colors[i];
 	}
 
-	static Color[] BuildColors(WorldFacts facts, TectonicInfluenceSet influence, int variant)
+	static Color[] BuildColors(WorldFacts facts, TectonicInfluenceSet influence, int variant, CancellationToken token)
 	{
 		int n = facts.Ball.CellDirs.Length;
 		IReadOnlyList<CrustType> surface = facts.Surface.SurfaceCrustType;
@@ -104,6 +105,7 @@ public sealed class CrustMode : MapMode
 			int[] edgeStart = facts.PlateBoundaries.CellEdgeStart;
 			for (int i = 0; i < n; i++)
 			{
+				if ((i & 1023) == 0) token.ThrowIfCancellationRequested();
 				Color crust = CrustColor(surface[i]);
 				colors[i] = variant != CrustOnlyVariant && edgeStart[i] != edgeStart[i + 1]
 					? crust.Darkened(0.38f) : crust;
@@ -123,6 +125,7 @@ public sealed class CrustMode : MapMode
 			// 把"构造体制 + 距离"的判读带偏；强度留到生产剖面里用。
 			for (int i = 0; i < n; i++)
 			{
+				if ((i & 1023) == 0) token.ThrowIfCancellationRequested();
 				if (field.SourceIndex[i] < 0) continue;
 				float distance = field.DistanceKm[i];
 				if (!(distance < reach)) continue;
@@ -136,6 +139,7 @@ public sealed class CrustMode : MapMode
 
 		for (int i = 0; i < n; i++)
 		{
+			if ((i & 1023) == 0) token.ThrowIfCancellationRequested();
 			CrustType crust = surface[i];
 			Color baseColor = CrustColor(crust);
 			int dominant = CrustCellQuery.DominantNormalEdge(facts, i);

@@ -2,10 +2,9 @@ using Godot;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
-using System.Threading.Tasks;
+using World.Logic;
 using World.H3Grid;
 using World.Utils;
-using World.Utils.H3;
 
 namespace World.Render;
 
@@ -18,8 +17,12 @@ public sealed partial class BallView : Node3D   // partial 是 Godot 源生成�
 	readonly Ball _ball;
 	readonly Node3D _cells = new() { Name = "CellFields" };
 	TerrainSurface _terrain;
-	float[] _elevation;      // 逐格海拔（米）；重烘读同一份引用，换实例走 SetElevationSource
-	MapMode _mode;            // 取色函数；构造注入初值，之后由 SetMode 切换，恒非 null
+	float[] _elevation;
+	readonly LatestTask<MapSurfaceData> _surface = new();
+	WorldFacts _terrainFacts;
+	CellMeshStream _meshStream;
+	int _chunkCount;
+	ImageTexture _cellTexture;
 
 	float _lodNearRatio;        // 近距 = 球半径 × 此值（LOD 判据）
 	float _backfaceCullRatio;   // 保留接口；剔除读角限（见 UpdateVisibility），不读此值
@@ -54,102 +57,121 @@ public sealed partial class BallView : Node3D   // partial 是 Godot 源生成�
 	float _maxChunkAngular = 0.42f;   // res0 块角半径上限（rad；五边形块略大）
 	float _cameraFovMargin = 0.6f;    // 透视余量（rad）：相机在 1.7R、FOV 75° 时能看到半球外约 35° 的侧面
 
-	/// <summary>海拔源直供构造：任意逐格海拔数组（米）＋ 初始地图模式（取色策略）。
-	/// 初始模式由装配层注入；本类不内置默认模式——那会绑定具体模式类，且坞高亮与实际画面不一致。</summary>
-	public BallView(Ball ball, float[] elevationM, MapMode initialMode, float lodNearRatio, float backfaceCullRatio)
+	internal BallView(Ball ball, float[] elevationM, float lodNearRatio, float backfaceCullRatio)
 	{
 		_ball = ball;
 		_elevation = elevationM ?? throw new ArgumentNullException(nameof(elevationM));
-		_mode = initialMode ?? throw new ArgumentNullException(nameof(initialMode));
 		_lodNearRatio = lodNearRatio;
 		_backfaceCullRatio = backfaceCullRatio;
-	}
-
-	/// <summary>视图持有的球（诊断工具与拾取需要）。</summary>
-	public Ball Ball => _ball;
-
-	int _visDiag;   // 诊断打印限次
-
-	/// <summary>建 122 块 + 两档网格（首帧全量）。</summary>
-	public void BuildChunks()
-	{
-		BeginBuild();
-		while (!StepBuild(1000)) { }
-	}
-
-	// 分帧构建：颜色纹理分片 → 逐块网格；进度用于加载反馈
-	byte[] _colorBytes;
-	int _colorCursor;
-	bool _colorsReady;
-	ulong[] _res0Order;
-	int _chunkCursor;
-
-	/// <summary>准备分帧构建：分配颜色缓冲、重置块游标；不创建任何网格。</summary>
-	public void BeginBuild()
-	{
-		if (_res0Order != null) return;
+		_cells.Visible = false;
 		AddChild(_cells);
-		_mode.BeginBake();
-		_cells.Visible = _mode is not TerrainMode;
-		int n = _ball.CellIds.Length;
-		_texW = (int)Math.Ceiling(Math.Sqrt(n));
-		_texH = (n + _texW - 1) / _texW;
-		_colorsReady = _mode is TerrainMode;
-		if (!_colorsReady) _colorBytes ??= new byte[_texW * _texH * 4];
-		_colorCursor = _colorsReady ? n : 0;
-		_res0Order = H3.GetRes0Cells();
-		_chunkCursor = 0;
 	}
 
-	/// <summary>在给定毫秒预算内推进颜色/网格；返回是否全部完成。</summary>
-	public bool StepBuild(double budgetMs)
+	public Ball Ball => _ball;
+	int _visDiag;
+
+	internal void PrepareSurface(WorldFacts facts, MapMode mode)
 	{
-		var watch = Stopwatch.StartNew();
-		int n = _ball.CellIds.Length;
-
-		if (!_colorsReady)
+		if (!ReferenceEquals(facts.Ball, _ball)) throw new ArgumentException("地图网格与当前球壳不一致。", nameof(facts));
+		if (mode is TerrainMode && ReferenceEquals(facts, _terrainFacts))
 		{
-			while (_colorCursor < n && watch.Elapsed.TotalMilliseconds < budgetMs)
-			{
-				int end = Math.Min(n, _colorCursor + 8192);
-				WriteCellColors(_colorCursor, end);
-				_colorCursor = end;
-			}
-			if (_colorCursor < n) return false;
-			UploadCellColors();
-			_colorsReady = true;
+			_surface.Cancel();
+			return;
 		}
+		bool needTopology = _terrain == null;
+		_surface.Start(token => MapSurfaceData.Prepare(facts, mode, needTopology, token));
+		if (mode is not TerrainMode) StartChunks();
+	}
 
-		while (_chunkCursor < _res0Order.Length && watch.Elapsed.TotalMilliseconds < budgetMs)
-			BuildChunkBatch();
-		if (_chunkCursor < _res0Order.Length) return false;
-		SyncSurface();
+	void StartChunks()
+	{
+		if (_meshStream != null || _chunkCount > 0) return;
+		_meshStream = new CellMeshStream(_ball);
+		_chunkCount = _meshStream.Count;
+	}
+
+	/// <summary>只消费已就绪的结果。网格未齐时保持上一张完整地图。</summary>
+	internal bool TryApplySurface(WorldFacts facts, MapMode mode, double budgetMs)
+	{
+		bool terrain = mode is TerrainMode;
+		if (!terrain && !UploadChunks(budgetMs)) return false;
+		if (_surface.Pending)
+		{
+			if (!_surface.TryTake(out var data)) return false;
+			if (terrain) UploadTerrain(data, facts);
+			else UploadCellColors(data.Texture);
+		}
+		_elevation = facts.HeightM;
+		if (_terrain != null) _terrain.Visible = terrain;
+		_cells.Visible = !terrain;
 		return true;
 	}
 
-	/// <summary>分帧构建进度 0–1（颜色与网格各半）。</summary>
-	public float BuildProgress
+	void UploadTerrain(MapSurfaceData data, WorldFacts facts)
 	{
-		get
+		if (_terrain == null)
 		{
-			if (_res0Order == null || _res0Order.Length == 0) return 0f;
-			float color = (float)_colorCursor / Math.Max(1, _ball.CellIds.Length);
-			float chunks = (float)_chunkCursor / _res0Order.Length;
-			return _mode is TerrainMode ? chunks : 0.5f * color + 0.5f * chunks;
+			_terrain = new TerrainSurface(_ball, data.TerrainIndices) { Visible = false };
+			AddChild(_terrain);
 		}
+		_terrain.Upload(data.Texture);
+		_terrainFacts = facts;
 	}
 
-	/// <summary>分帧构建的总项数：颜色纹理 + 每个 res0 块。</summary>
-	public int BuildTotal => _res0Order == null ? 0 : _res0Order.Length + 1;
+	void UploadCellColors(MapTextureData data)
+	{
+		using var image = Image.CreateFromData(data.Width, data.Height, false, Image.Format.Rgba8, data.Pixels);
+		if (_cellTexture == null)
+		{
+			_cellTexture = ImageTexture.CreateFromImage(image);
+			SharedMaterial().SetShaderParameter("cell_colors", _cellTexture);
+		}
+		else _cellTexture.Update(image);
+	}
 
-	public int BuildStep => (_colorsReady ? 1 : 0) + _chunkCursor;
+	/// <summary>自然地形已可交互后，利用后续帧的小块预算提前装配专题图。</summary>
+	internal void WarmUpChunks(double budgetMs)
+	{
+		StartChunks();
+		UploadChunks(budgetMs);
+	}
 
-	public string BuildStage => _colorsReady ? "网格装配" : "颜色纹理";
+	bool UploadChunks(double budgetMs)
+	{
+		if (_meshStream == null) return true;
+		long start = Stopwatch.GetTimestamp();
+		while (Stopwatch.GetElapsedTime(start).TotalMilliseconds < budgetMs && _meshStream.TryRead(out var part))
+		{
+			var chunk = new Chunk
+			{
+				Dir = part.Direction,
+				Hi = AddChunkMesh(part.High, $"c{part.Parent:X}_hi", true),
+				Lo = part.Low == null ? null : AddChunkMesh(part.Low, $"c{part.Parent:X}_lo", false)
+			};
+			_chunks.Add(chunk);
+		}
+		if (_chunks.Count < _chunkCount) return false;
+		_meshStream.Dispose();
+		_meshStream = null;
+		return true;
+	}
+
+	internal int ChunkCount => _chunkCount;
+	internal int UploadedChunks => _chunks.Count;
+
+	internal void StopPreparing()
+	{
+		_surface.Cancel();
+		_meshStream?.Dispose();
+		_meshStream = null;
+	}
+
+	public override void _ExitTree() => StopPreparing();
 
 	// 每帧：剔除 + LOD（先判可见再定档；两档节点互斥显示）
 	public void UpdateVisibility(Camera3D camera)
 	{
-		if (camera == null || _chunks.Count == 0) return;
+		if (camera == null) return;
 		SyncRingViewport(camera.GetViewport());   // 环带恒 px 依赖 u_viewport；尺寸变了才写
 		if (!_cells.Visible) return;
 		Vector3 camPos = camera.GlobalPosition;
@@ -172,54 +194,11 @@ public sealed partial class BallView : Node3D   // partial 是 Godot 源生成�
 				$"cosLimit={cosLimit:F3} camDist={camPos.Length():F2} R={_ball.Radius}");
 	}
 
-	/// <summary>网格拓扑在球壳生命周期内固定，世界发布后只需刷新场数据。</summary>
-	public void Rebuild() => RefreshColors();
-
-	/// <summary>重烘当前地表或专题图，保留静态拓扑。</summary>
-	public void RefreshColors()
-	{
-		if (_res0Order == null) return;
-		if (_mode is not TerrainMode) BakeCellColors();
-		else _colorsReady = true;
-		SyncSurface();
-	}
-
-	void SyncSurface()
-	{
-		if (_mode is TerrainMode mode)
-		{
-			if (_terrain == null)
-			{
-				_terrain = new TerrainSurface(_ball);
-				AddChild(_terrain);
-			}
-			_terrain.Bake(mode.Facts);
-			_terrain.Visible = true;
-			_cells.Visible = false;
-		}
-		else
-		{
-			if (_terrain != null) _terrain.Visible = false;
-			_cells.Visible = true;
-		}
-	}
-
-	/// <summary>切换球面表现，按需重烘。</summary>
-	public void SetMode(MapMode mode)
-	{
-		_mode = mode ?? throw new ArgumentNullException(nameof(mode));
-		RefreshColors();
-	}
-
 	/// <summary>LOD 近距比例：距离 &lt; 球半径 × 此值即用高档。只改判据，下一帧生效。</summary>
 	public void SetLodRatio(float v) => _lodNearRatio = v;
 
 	/// <summary>背面剔除比例（保留接口；剔除不读此值，见 UpdateVisibility 的角限）。</summary>
 	public void SetBackfaceRatio(float v) => _backfaceCullRatio = v;
-
-	/// <summary>重绑海拔源（重算换了数组实例后调用；随后的重烘/查询读新数组）。</summary>
-	public void SetElevationSource(float[] elevationM) =>
-		_elevation = elevationM ?? throw new ArgumentNullException(nameof(elevationM));
 
 	/// <summary>格 id → 全局下标（逻辑层数组对位查询）；格表外返回 −1。</summary>
 	public int PickCellIndex(ulong cell) => _ball.TryGetCellIndex(cell, out int i) ? i : -1;
@@ -238,70 +217,6 @@ public sealed partial class BallView : Node3D   // partial 是 Godot 源生成�
 
 	/// <summary>屏幕点 → 命中格 id；未命中返回 null。委托 <see cref="CellQuery.PickCell"/>。</summary>
 	public ulong? PickCell(Vector2 screenPos, Camera3D camera) => CellQuery.PickCell(_ball, screenPos, camera);
-
-	// 专题图始终按格号寻址。切换参数和月份时沿用同一份缓冲和同一张 GPU 纹理。
-	ImageTexture _cellTexture;
-	int _texW, _texH;
-
-	void BakeCellColors()
-	{
-		_mode.BeginBake();
-		_colorBytes ??= new byte[_texW * _texH * 4];
-		WriteCellColors(0, _ball.CellIds.Length);
-		UploadCellColors();
-		_colorCursor = _ball.CellIds.Length;
-		_colorsReady = true;
-	}
-
-	void WriteCellColors(int start, int end)
-	{
-		for (int i = start; i < end; i++)
-		{
-			Color c = _mode.CellColorAt(i).SrgbToLinear();
-			int o = i * 4;
-			_colorBytes[o] = (byte)Math.Round(c.R * 255f);
-			_colorBytes[o + 1] = (byte)Math.Round(c.G * 255f);
-			_colorBytes[o + 2] = (byte)Math.Round(c.B * 255f);
-			_colorBytes[o + 3] = 255;
-		}
-	}
-
-	void UploadCellColors()
-	{
-		using var image = Image.CreateFromData(_texW, _texH, false, Image.Format.Rgba8, _colorBytes);
-		if (_cellTexture == null)
-		{
-			_cellTexture = ImageTexture.CreateFromImage(image);
-			SharedMaterial().SetShaderParameter("cell_colors", _cellTexture);
-		}
-		else _cellTexture.Update(image);
-	}
-
-	// 仅并行计算几何数组。网格上传、节点创建和场景树操作统一在主线程，按基格顺序执行。
-	void BuildChunkBatch()
-	{
-		int start = _chunkCursor;
-		int count = Math.Min(8, _res0Order.Length - start);
-		var geometry = new (CellMeshGeometry High, CellMeshGeometry Low)[count];
-		Parallel.For(0, count, offset =>
-		{
-			ulong parent = _res0Order[start + offset];
-			geometry[offset].High = CellMeshGeometry.Build(_ball, parent, _ball.Res, _texW, _texH);
-			if (_ball.Res > 0)
-				geometry[offset].Low = CellMeshGeometry.Build(_ball, parent, _ball.Res - 1, _texW, _texH);
-		});
-		foreach (var (high, low) in geometry)
-		{
-			ulong parent = _res0Order[_chunkCursor++];
-			var chunk = new Chunk
-			{
-				Dir = CellQuery.CellDir(parent),
-				Hi = AddChunkMesh(high, $"c{parent:X}_hi", true),
-				Lo = low == null ? null : AddChunkMesh(low, $"c{parent:X}_lo", false)
-			};
-			_chunks.Add(chunk);
-		}
-	}
 
 	MeshInstance3D AddChunkMesh(CellMeshGeometry geometry, string name, bool visible)
 	{

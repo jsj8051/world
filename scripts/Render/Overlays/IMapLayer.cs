@@ -13,3 +13,10 @@ public interface IMapLayer
 	void SetContext(WorldFacts facts, MapMode mode);
 	void UpdateCamera(Camera3D camera);
 }
+
+/// <summary>场景线程每帧检查已提交的后台工作，只有数据就绪才上传。</summary>
+internal interface IPreparedMapLayer
+{
+	bool FinishPreparation();
+	void StopPreparing();
+}

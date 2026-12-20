@@ -33,13 +33,13 @@ internal static class CivilizationMapViewerContent
 			new VillageLayerController(overlayHost, villages, new Stage()),
 		};
 		return new MapViewerContent(world, WorldGenMapModes.CreateAll(world), layers,
-			(picked, mode) => DescribeSelection(world, villages, picked, mode));
+			(picked, mode) => DescribeSelection(villages, picked, mode));
 	}
 
-	static MapSelectionContent DescribeSelection(IWorldFactsSource world, VillageLayerSource villages,
+	static MapSelectionContent DescribeSelection(VillageLayerSource villages,
 		PickedCell? picked, MapMode mode)
 	{
-		MapSelectionContent content = CellInfoCardController.DescribeSelection(picked, mode, world);
+		MapSelectionContent content = CellInfoCardController.DescribeSelection(picked, mode);
 		if (content == null || picked is not PickedCell cell) return content;
 		if (!villages.TryGetPopulation(cell.CellId, out int population)) return content;
 		string villageLine = $"村庄人口 {population:N0}";

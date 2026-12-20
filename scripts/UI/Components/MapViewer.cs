@@ -45,7 +45,7 @@ public partial class MapViewer : Node3D
 			throw;
 		}
 		_dockPresenter = new MapDockPresenter(this.Require<MapDock>("Panels/MapDock", "MapDock"), Presentation.Modes);
-		_selectionPresenter = new MapSelectionPresenter(Presentation.Selection, Presentation.Modes, content.DescribeSelection);
+		_selectionPresenter = new MapSelectionPresenter(Presentation.Selection, Presentation.DisplayedMode, content.DescribeSelection);
 		_card = this.Require<CellInfoCard>("Panels/CellInfoCard", "CellInfoCard");
 		_card.Bind(_selectionPresenter);
 	}
@@ -63,6 +63,7 @@ public partial class MapViewer : Node3D
 		if (_released) return;
 		_released = true;
 		SetActive(false);
+		Presentation.StopPreparing();
 		_card?.Unbind();
 		_selectionPresenter?.Dispose();
 		_dockPresenter?.Dispose();

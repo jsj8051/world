@@ -15,10 +15,9 @@ namespace World.Render;
 /// </summary>
 public sealed class PressureMode : MapMode
 {
-	readonly IWorldFactsSource _p;
 	int _month;   // 0 = 年均；1..MonthCount = 月份
 
-	public PressureMode(IWorldFactsSource p) => _p = p;
+	public PressureMode(IWorldFactsSource source) : base(source) { }
 
 	public override string Name => "气压";
 
@@ -52,7 +51,7 @@ public sealed class PressureMode : MapMode
 
 	public override Color CellColorAt(int i)
 	{
-		var facts = _p.Facts;
+		var facts = Facts;
 		int month = Math.Clamp(_month, 0, facts.PressureMonthlyHpa.Length);
 		float p = month == 0
 			? facts.PressureAnnualHpa[i]
@@ -60,7 +59,7 @@ public sealed class PressureMode : MapMode
 		return ClimateSurfaceColor.Apply(RampSample(PressureStops, p), facts.FinalLand[i]);
 	}
 
-	int MonthCount => _p.Facts.PressureMonthlyHpa.Length;
+	int MonthCount => Facts.PressureMonthlyHpa.Length;
 
 	/// <summary>固定域下界（hPa）。</summary>
 	public const float DomainMinHpa = 970f;

@@ -8,7 +8,7 @@ namespace World.Render;
 /// <summary>
 /// 格拾取：屏幕坐标 → 一格的世界事实。只依赖"视图 + 相机 + 世界事实"；
 /// 不持有节点、不写界面、不打印 ⇒ 可脱离管理器单独用 / 单测。
-/// <para>世界事实每次现取：重新发布事实会换快照，缓存引用会读到旧场。
+/// <para>点选时读取已经显示的快照。下一张图尚未提交时，继续使用旧图对应的数据。
 /// 相机可换（<see cref="SetCamera"/>），宿主每次点选前现取活动相机喂进来。</para>
 /// </summary>
 public sealed class WorldPicker

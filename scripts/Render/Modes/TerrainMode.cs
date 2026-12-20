@@ -9,17 +9,15 @@ namespace World.Render;
 /// </summary>
 public sealed class TerrainMode : MapMode
 {
-	readonly IWorldFactsSource _p;
 
-	public TerrainMode(IWorldFactsSource p) => _p = p;
+	public TerrainMode(IWorldFactsSource source) : base(source) { }
 
-	internal WorldFacts Facts => _p.Facts;
 
 	public override string Name => "地形";
 
 	public override string ScaleCaption => "自然地貌 · 植被、地势与水深";
 
-	public override Color CellColorAt(int i) => ColorAtElevation(_p.Facts.HeightM[i]);
+	public override Color CellColorAt(int i) => ColorAtElevation(Facts.HeightM[i]);
 
 	internal static Color ColorAtElevation(float heightM) => ColorRamp.RampSampleSmooth(Stops, heightM);
 

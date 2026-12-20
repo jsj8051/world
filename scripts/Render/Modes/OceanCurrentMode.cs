@@ -15,10 +15,9 @@ namespace World.Render;
 /// </summary>
 public sealed class OceanCurrentMode : MapMode
 {
-	readonly IWorldFactsSource _p;
 	int _view = 3;   // 0 = 冷暖；1 = 强度；2 = 方向；3 = 粒子（默认）
 
-	public OceanCurrentMode(IWorldFactsSource p) => _p = p;
+	public OceanCurrentMode(IWorldFactsSource source) : base(source) { }
 
 	public override string Name => "洋流";
 
@@ -43,7 +42,7 @@ public sealed class OceanCurrentMode : MapMode
 
 	public override Color CellColorAt(int i)
 	{
-		var facts = _p.Facts;
+		var facts = Facts;
 		if (facts.FinalLand[i]) return _view == 3 ? ParticleLandColor : LandColor;
 
 		// 粒子档：单一深海蓝作底（不能按强度分档——那会在海面上画出纬度同心带），

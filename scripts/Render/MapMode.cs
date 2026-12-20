@@ -1,11 +1,13 @@
 using Godot;
 using System.Collections.Generic;
+using System.Threading;
+using World.Logic;
 
 namespace World.Render;
 
 /// <summary>
 /// 地图着色模式：回答"第 i 格画什么颜色"，并提供坞上的参数行 / 变体行，
-/// 不含任何生成语义。模式实例只读，不写状态；<see cref="BeginBake"/> 是唯一的重烘钩子。
+/// 控制器拥有可编辑的选项，后台取色只使用提交时独立的模式副本。
 /// <para>固定物理域模式在 <see cref="ScaleCaption"/> 声明域与单位，禁止 min-max 自动拉伸，
 /// 否则跨世界不可比较；自适应域模式在 <see cref="BeginBake"/> 刷新 min-max。
 /// 参数只改"取哪个值"，不改生产公式、不为显示改数据。</para>
@@ -15,6 +17,20 @@ namespace World.Render;
 /// </summary>
 public abstract class MapMode
 {
+	sealed record FixedSource(WorldFacts Facts) : IWorldFactsSource;
+	IWorldFactsSource _source;
+
+	protected MapMode(IWorldFactsSource source = null) => _source = source;
+	protected internal WorldFacts Facts => _source?.Facts;
+
+	/// <summary>冻结数据来源与标量选项。派生模式中的引用字段必须只读共享，或由副本在 BeginBake 中重新分配。</summary>
+	internal MapMode Capture(WorldFacts facts)
+	{
+		var copy = (MapMode)MemberwiseClone();
+		copy._source = new FixedSource(facts);
+		return copy;
+	}
+
 	public abstract string Name { get; }       // 按钮文案 / 诊断按名定位（单一事实源）
 
 	public abstract Color CellColorAt(int i);  // sRGB 意图色（视图烘纹理时统一转 linear）
@@ -46,5 +62,5 @@ public abstract class MapMode
 	public virtual string ScaleCaption => null;
 
 	/// <summary>每次重烘颜色纹理前调用一次（自适应域模式在此刷新 min-max；O(n) 扫一遍可忽略）。</summary>
-	public virtual void BeginBake() { }
+	public virtual void BeginBake(CancellationToken token = default) => token.ThrowIfCancellationRequested();
 }

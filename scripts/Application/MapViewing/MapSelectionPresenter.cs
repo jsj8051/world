@@ -8,7 +8,7 @@ namespace World.Application.MapViewing;
 internal sealed class MapSelectionPresenter : IDisposable
 {
 	readonly ICellSelectionSource _selection;
-	readonly MapModeController _modes;
+	readonly IMapModeSource _modes;
 	readonly Func<PickedCell?, MapMode, MapSelectionContent> _describe;
 	PickedCell? _picked;
 	bool _disposed;
@@ -16,7 +16,7 @@ internal sealed class MapSelectionPresenter : IDisposable
 	internal MapSelectionContent Content { get; private set; }
 	internal event Action Changed;
 
-	internal MapSelectionPresenter(ICellSelectionSource selection, MapModeController modes,
+	internal MapSelectionPresenter(ICellSelectionSource selection, IMapModeSource modes,
 		Func<PickedCell?, MapMode, MapSelectionContent> describe)
 	{
 		_selection = selection ?? throw new ArgumentNullException(nameof(selection));

@@ -12,6 +12,6 @@ internal static class GeographyMapViewerContent
 	{
 		ArgumentNullException.ThrowIfNull(source);
 		return new MapViewerContent(source, WorldGenMapModes.CreateAll(source), WorldMapLayers.CreateNatural(),
-			(picked, mode) => CellInfoCardController.DescribeSelection(picked, mode, source));
+			CellInfoCardController.DescribeSelection);
 	}
 }

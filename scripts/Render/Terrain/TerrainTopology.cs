@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using Godot;
 using World.H3Grid;
 
@@ -8,12 +9,13 @@ namespace World.Render;
 internal static class TerrainTopology
 {
 	// H3 的六边形和五边形均为三格共角。仅在最小下标处按升序枚举一次。
-	internal static int[] Triangulate(Ball ball)
+	internal static int[] Triangulate(Ball ball, CancellationToken cancellation = default)
 	{
 		var indices = new int[3 * ball.Vertices.Count];
 		int cursor = 0;
 		for (int i = 0; i < ball.CellNeighbors.Length; i++)
 		{
+			if ((i & 1023) == 0) cancellation.ThrowIfCancellationRequested();
 			int[] neighbors = ball.CellNeighbors[i];
 			foreach (int j in neighbors)
 			{

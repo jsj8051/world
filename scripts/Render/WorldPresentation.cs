@@ -22,13 +22,14 @@ public partial class WorldPresentation : Node3D, ITickable
 	bool _interactionEnabled = true;
 
 	public MapModeController Modes { get; private set; }
+	internal IMapModeSource DisplayedMode => _view;
 	public CellSelectionController Selection => _selection ??= this.Require<CellSelectionController>(SelectionPath, nameof(SelectionPath));
 	public bool SwapActive { get; private set; }
 
 	public void Initialize(IWorldFactsSource source, List<MapMode> modes, IEnumerable<IMapLayer> layers)
 	{
 		InitializeIncremental(source, modes, layers);
-		while (!StepBuild(1000)) { }
+		while (!StepBuild(1000)) System.Threading.Thread.Sleep(1);
 	}
 
 	public void InitializeIncremental(IWorldFactsSource source, List<MapMode> modes, IEnumerable<IMapLayer> layers)
@@ -46,6 +47,7 @@ public partial class WorldPresentation : Node3D, ITickable
 		_view.BeginBuild(source, Modes.Current);
 		Modes.Changed += ApplyMode;
 		Selection.Bind(_view);
+		_view.FactsChanged += Selection.RefreshSelection;
 		_camera.SetOrbitRadius(source.Facts.Ball.Radius);
 		if (GetLandFocusDirection() is Vector3 direction) _camera.LookAtPoint(direction);
 		_initialized = true;
@@ -108,13 +110,14 @@ public partial class WorldPresentation : Node3D, ITickable
 
 	void ApplyMode() => _view.SetMode(Modes.Current);
 
-	public void RebakeView()
+	internal void StopPreparing()
 	{
-		long timing = WorldBuildProfile.Start();
-		_view?.Rebake();
-		Selection.RefreshSelection();
-		WorldBuildProfile.Mark(ref timing, "map-rebake");
+		if (Modes != null) Modes.Changed -= ApplyMode;
+		if (_view != null && _selection != null) _view.FactsChanged -= _selection.RefreshSelection;
+		_view?.StopPreparing();
 	}
+
+	public void RebakeView() => _view?.Rebake();
 
 	public void Tick(double delta)
 	{
@@ -135,7 +138,7 @@ public partial class WorldPresentation : Node3D, ITickable
 
 	public override void _ExitTree()
 	{
-		if (Modes != null) Modes.Changed -= ApplyMode;
+		StopPreparing();
 	}
 
 	public override string[] _GetConfigurationWarnings()

@@ -1,45 +1,38 @@
 using System;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
-using Godot;
+using System.Threading;
 using World.Logic;
 
 namespace World.Render;
 
-/// <summary>同一张地表数据纹理反复写入已提交的世界帧。每个格心的三个相邻纹素与地形 shader 对应。</summary>
-internal sealed class TerrainFieldTexture
+/// <summary>只生成格心像素，每格三个相邻纹素与地形 shader 对应。</summary>
+internal static class TerrainFieldTexture
 {
 	const int TexelsPerCell = 3;
 	const int ComponentsPerCell = TexelsPerCell * 4;
-	readonly byte[] _pixels;
-	readonly int _width;
-	readonly int _height;
-	ImageTexture _texture;
 
-	internal TerrainFieldTexture(int count)
+	internal static MapTextureData Build(WorldFacts facts, CancellationToken token)
 	{
-		int columns = (int)Math.Ceiling(Math.Sqrt(count));
-		_width = columns * TexelsPerCell;
-		_height = (count + columns - 1) / columns;
-		_pixels = new byte[_width * _height * 4 * sizeof(ushort)];
-	}
-
-	internal ImageTexture Update(WorldFacts facts)
-	{
-		// 各线程只写自己负责的连续格段。Godot 资源始终由场景线程创建、更新。
-		const int batch = 4096;
+		token.ThrowIfCancellationRequested();
+		const int batch = 1024;
 		int count = facts.Ball.CellIds.Length;
-		Parallel.For(0, (count + batch - 1) / batch, block =>
+		var (columns, height) = MapTextureData.CellSize(count);
+		int width = columns * TexelsPerCell;
+		var pixels = new byte[width * height * 4 * sizeof(ushort)];
+		var options = new ParallelOptions
 		{
-			Span<Half> values = MemoryMarshal.Cast<byte, Half>(_pixels);
+			CancellationToken = token,
+			MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount - 1)
+		};
+		Parallel.For(0, (count + batch - 1) / batch, options, block =>
+		{
+			Span<Half> values = MemoryMarshal.Cast<byte, Half>(pixels);
 			int end = Math.Min((block + 1) * batch, count);
 			for (int i = block * batch; i < end; i++)
 				Pack(values.Slice(i * ComponentsPerCell, ComponentsPerCell), TerrainSample.Read(facts, i));
 		});
-		using var image = Image.CreateFromData(_width, _height, false, Image.Format.Rgbah, _pixels);
-		if (_texture == null) _texture = ImageTexture.CreateFromImage(image);
-		else _texture.Update(image);
-		return _texture;
+		return new MapTextureData(width, height, pixels);
 	}
 
 	static void Pack(Span<Half> target, TerrainSample sample)

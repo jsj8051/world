@@ -8,13 +8,12 @@ namespace World.Render;
 /// 读世界事实（<c>FinalDistToCoast</c> / <c>FinalDistToLand</c>，由 <c>FinalLand</c> 派生）。</summary>
 public sealed class CoastDistanceMode : MapMode
 {
-	readonly IWorldFactsSource _p;
-	public CoastDistanceMode(IWorldFactsSource p) => _p = p;
+	public CoastDistanceMode(IWorldFactsSource source) : base(source) { }
 	public override string Name => "离岸距离";
 	public override string ScaleCaption => "距海渐变 · 12 跳满域（≈558 km）";
 	public override Color CellColorAt(int i)
 	{
-		var facts = _p.Facts;
+		var facts = Facts;
 		int d = facts.FinalLand[i] ? facts.FinalDistToCoast[i] : facts.FinalDistToLand[i];
 		float t = System.Math.Clamp(d / 12f, 0f, 1f);
 		return facts.FinalLand[i]

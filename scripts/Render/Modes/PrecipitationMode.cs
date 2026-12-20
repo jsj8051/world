@@ -13,10 +13,9 @@ namespace World.Render;
 /// </summary>
 public sealed class PrecipitationMode : MapMode
 {
-	readonly IWorldFactsSource _p;
 	int _month;   // 0 = 年累计；1..MonthCount = 月份
 
-	public PrecipitationMode(IWorldFactsSource p) => _p = p;
+	public PrecipitationMode(IWorldFactsSource source) : base(source) { }
 
 	public override string Name => "降水";
 
@@ -52,7 +51,7 @@ public sealed class PrecipitationMode : MapMode
 
 	public override Color CellColorAt(int i)
 	{
-		var facts = _p.Facts;
+		var facts = Facts;
 		int month = Math.Clamp(_month, 0, facts.PrecipitationMonthlyMm.Length);
 		float position = month == 0
 			? PrecipNorm(facts.PrecipitationMm[i])
@@ -60,7 +59,7 @@ public sealed class PrecipitationMode : MapMode
 		return ClimateSurfaceColor.Apply(RampSampleSmooth(PrecipStops, position), facts.FinalLand[i]);
 	}
 
-	int MonthCount => _p.Facts.PrecipitationMonthlyMm.Length;
+	int MonthCount => Facts.PrecipitationMonthlyMm.Length;
 
 	// 月值按量程比例取同一色带的位置。各月共享固定量程，换月时可直接比较。
 	const float AnnualDomainMm = 3000f;

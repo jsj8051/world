@@ -14,10 +14,9 @@ namespace World.Render;
 /// </summary>
 public sealed class TemperatureMode : MapMode
 {
-	readonly IWorldFactsSource _p;
 	int _month;   // 0 = 年均；1..MonthCount = 月份
 
-	public TemperatureMode(IWorldFactsSource p) => _p = p;
+	public TemperatureMode(IWorldFactsSource source) : base(source) { }
 
 	public override string Name => "温度";
 
@@ -51,7 +50,7 @@ public sealed class TemperatureMode : MapMode
 
 	public override Color CellColorAt(int i)
 	{
-		var facts = _p.Facts;
+		var facts = Facts;
 		int month = Math.Clamp(_month, 0, facts.TemperatureMonthlyC.Length);
 		float t = month == 0
 			? facts.TemperatureC[i]
@@ -59,7 +58,7 @@ public sealed class TemperatureMode : MapMode
 		return ClimateSurfaceColor.Apply(RampSampleSmooth(TemperatureStops, t), facts.FinalLand[i]);
 	}
 
-	int MonthCount => _p.Facts.TemperatureMonthlyC.Length;
+	int MonthCount => Facts.TemperatureMonthlyC.Length;
 
 	public const float TempDomainMinC = -40f;
 	public const float TempDomainMaxC = 40f;

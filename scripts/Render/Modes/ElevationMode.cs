@@ -14,16 +14,15 @@ public sealed class ElevationMode : MapMode
 	/// 同时让海平面恒为 0.5。</summary>
 	const float DomainHalfM = 10000f;
 
-	readonly IWorldFactsSource _p;
 
-	public ElevationMode(IWorldFactsSource p) => _p = p;
+	public ElevationMode(IWorldFactsSource source) : base(source) { }
 
 	public override string Name => "海拔";
 
 	/// <summary>坞图例：声明固定域与线性口径（数值是屏幕 sRGB 灰阶，不是线性亮度）。</summary>
 	public override string ScaleCaption => "海拔灰度 · 线性：−10000 m 黑 → +10000 m 白（0 m 中灰）";
 
-	public override Color CellColorAt(int i) => ElevationColor(_p.Facts.HeightM[i]);
+	public override Color CellColorAt(int i) => ElevationColor(Facts.HeightM[i]);
 
 	/// <summary>
 	/// 海拔（米）→ sRGB 灰阶：固定域 ±10000 m 线性归一化，域外 clamp；0 m 恒为 0.5。

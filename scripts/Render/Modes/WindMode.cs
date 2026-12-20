@@ -18,11 +18,10 @@ public sealed class WindMode : MapMode
 	static readonly WindKind[] Kinds = { WindKind.Surface, WindKind.Low, WindKind.Free };
 	static readonly string[] KindNames = { "地面", "低空", "自由" };
 
-	readonly IWorldFactsSource _p;
 	int _month;    // 0 = 年均；1..MonthCount = 月份
 	int _variant;  // 0 = 地面 / 1 = 低空 / 2 = 自由
 
-	public WindMode(IWorldFactsSource p) => _p = p;
+	public WindMode(IWorldFactsSource source) : base(source) { }
 
 	public override string Name => "风场";
 
@@ -67,14 +66,14 @@ public sealed class WindMode : MapMode
 
 	public override Color CellColorAt(int i)
 	{
-		var facts = _p.Facts;
+		var facts = Facts;
 		int month = Math.Clamp(_month, 0, MonthCount);
 		var set = facts.Wind.Get(SelectedKind);
 		float speed = Mathf.Clamp(set.SpeedAt(month, i), 0f, 1f);
 		return ClimateSurfaceColor.Apply(RampSampleSmooth(WindSpeedStops, speed), facts.FinalLand[i]);
 	}
 
-	int MonthCount => _p.Facts.Wind.MonthCount;
+	int MonthCount => Facts.Wind.MonthCount;
 
 	// 固定物理域 0–1 的风速色带：静风深蓝 → 弱风蓝青 → 中风绿 → 强风黄 → 极强橙红。
 	static readonly ColorStop[] WindSpeedStops =

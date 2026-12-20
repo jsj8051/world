@@ -92,14 +92,22 @@ public partial class CivilizationEvolutionView : Node3D
 		RefreshFrame(_readLatest());
 		if (_renderBuilding)
 		{
-			bool done = _viewer.Presentation.StepBuild(8.0);
-			if (done)
+			try
 			{
-				_renderBuilding = false;
-				_assemblyLoading?.QueueFree();
-				_assemblyLoading = null;
-				_viewer.Presentation.Selection.RefreshSelection();
+				if (!_viewer.Presentation.StepBuild(8.0)) return;
 			}
+			catch (Exception error)
+			{
+				_readLatest = null;
+				_viewer.ReleaseBindings();
+				_panel.Hide();
+				GD.PushError($"[CIV] 地图装配失败：{error}");
+				ShowMessage($"文明地图装配失败：{error.Message}");
+			}
+			_renderBuilding = false;
+			_assemblyLoading?.QueueFree();
+			_assemblyLoading = null;
+			if (_readLatest == null) return;
 		}
 		_viewer.Presentation.Tick(delta);
 	}

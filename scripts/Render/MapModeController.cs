@@ -3,8 +3,15 @@ using System.Collections.Generic;
 
 namespace World.Render;
 
+/// <summary>模式选择和已经显示的模式各自发布变更，控件与点选卡片可以分别订阅。</summary>
+public interface IMapModeSource
+{
+	MapMode Current { get; }
+	event Action Changed;
+}
+
 /// <summary>Owns the registered map modes and publishes changes without knowing any view or UI.</summary>
-public sealed class MapModeController
+public sealed class MapModeController : IMapModeSource
 {
 	public IReadOnlyList<MapMode> Modes { get; }
 	public int CurrentIndex { get; private set; }

@@ -7,13 +7,12 @@ namespace World.Application.Components;
 
 internal static class CellInfoCardController
 {
-	internal static MapSelectionContent DescribeSelection(PickedCell? picked, MapMode mode,
-		IWorldFactsSource factsSource)
+	internal static MapSelectionContent DescribeSelection(PickedCell? picked, MapMode mode)
 	{
 		if (picked is not PickedCell cell) return null;
 
 		string bandName = ElevationBands.Name(ElevationBands.Of(cell.ElevM));
-		WorldFacts facts = factsSource?.Facts;
+		WorldFacts facts = mode?.Facts;
 		CrustCellDetails crust = facts == null || mode is not CrustMode ? null : CrustCellQuery.Read(facts, cell.Index);
 		var content = CellInfoCardFormatter.Describe(cell, bandName, crust);
 		var rivers = facts?.Rivers;
