@@ -77,6 +77,21 @@ internal sealed class CivilizationPlayback(CivilizationSimulation simulation)
 		return true;
 	}
 
-	internal CivilizationFrame Capture()
-		=> new(simulation.Capture(), Status, _error);
+	internal CivilizationFrame CommitFrame()
+	{
+		var frame = new CivilizationFrame(simulation.Capture(), Status, _error);
+		simulation.CommitTurn();
+		return frame;
+	}
+
+	/// <summary>保留播放倍率，清掉故障前的跳转目标和未结算时间。</summary>
+	internal void RestoreLastFrame()
+	{
+		simulation.RestoreCommittedTurn();
+		_target = 0;
+		_resumeAfterSeek = false;
+		_pendingTurns = 0;
+		_error = null;
+		Status = EvolutionControlStatus.Paused;
+	}
 }

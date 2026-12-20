@@ -31,19 +31,20 @@ internal sealed class CivilizationSession : IDisposable
 
 	void Run(WorldFacts facts, int seed)
 	{
+		CivilizationPlayback playback = null;
 		while (!_mailbox.IsClosed)
 		{
 			try
 			{
-				var simulation = CreateSimulation(facts, seed);
-				// 故障恢复从相同种子重放到最后发布的完整回合，避免继续使用部分写入的状态。
-				int restoredTurn = _mailbox.ReadLatest().Snapshot?.Turn ?? 0;
-				while (!_mailbox.IsClosed && simulation.Turn < restoredTurn) simulation.AdvanceTurn();
-				if (!_mailbox.IsClosed) RunPlayback(new CivilizationPlayback(simulation));
+				if (playback == null) playback = new CivilizationPlayback(CreateSimulation(facts, seed));
+				else playback.RestoreLastFrame();
+				if (!_mailbox.IsClosed) RunPlayback(playback);
 				return;
 			}
 			catch (Exception error)
 			{
+				// 首帧之前失败时没有恢复点，只有这种情况需要重新初始化。
+				if (_mailbox.ReadLatest().Snapshot == null) playback = null;
 				WaitForRecovery(error);
 			}
 		}
@@ -71,7 +72,7 @@ internal sealed class CivilizationSession : IDisposable
 
 	void RunPlayback(CivilizationPlayback playback)
 	{
-		_mailbox.Publish(playback.Capture());
+		_mailbox.Publish(playback.CommitFrame());
 		long lastTick = Stopwatch.GetTimestamp();
 		long lastReport = lastTick;
 		while (_mailbox.Wait(WaitMilliseconds(playback.SecondsUntilTurn, lastTick), out var command))
@@ -86,7 +87,7 @@ internal sealed class CivilizationSession : IDisposable
 				if (playback.Status == EvolutionControlStatus.Seeking
 					&& Stopwatch.GetElapsedTime(lastReport, now) < SeekReportInterval) continue;
 			}
-			_mailbox.Publish(playback.Capture());
+			_mailbox.Publish(playback.CommitFrame());
 			lastReport = now;
 		}
 	}

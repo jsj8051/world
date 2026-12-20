@@ -17,6 +17,16 @@ public sealed class CivilizationSnapshot
 	public CivilizationSnapshot(int turn, Village[] villages)
 		: this(turn, (villages ?? throw new ArgumentNullException(nameof(villages))).ToImmutableArray(), null) { }
 
+	CivilizationSnapshot(CivilizationSnapshot source, int turn)
+	{
+		Turn = turn;
+		Villages = source.Villages;
+		TotalPopulation = source.TotalPopulation;
+		_indexByCell = source._indexByCell;
+	}
+
+	internal CivilizationSnapshot WithTurn(int turn) => new(this, turn);
+
 	internal CivilizationSnapshot(int turn, ImmutableArray<Village> villages, CivilizationSnapshot previous)
 	{
 		if (turn < 0) throw new ArgumentOutOfRangeException(nameof(turn));

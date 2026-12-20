@@ -35,7 +35,7 @@ static class CivilizationSimulationTests
 		automatic.Apply(new CivilizationCommand.Pause());
 		automatic.Elapse(2);
 		Program.True(!automatic.AdvanceIfDue(), "暂停时不能累计回合");
-		CheckSameVillages(automatic.Capture().Snapshot, manual.Capture());
+		CheckSameVillages(automatic.CommitFrame().Snapshot, manual.Capture());
 	}
 
 	static void CheckSameVillages(CivilizationSnapshot actual, CivilizationSnapshot expected)
@@ -139,6 +139,91 @@ static class CivilizationSimulationTests
 		layer.Refresh(simulation.Capture());
 		Program.True(redraws == 2 && layer.Current.Count > first.OccupiedCells.Count,
 			"出现新村庄需要刷新位置，旧快照保持不变");
+	}
+
+	public static void RestoreAfterUnpublishedTurns()
+	{
+		Ball ball = SmallBall();
+		float[] capacity = UniformCapacity(ball, CellCapacity);
+		var rules = SmallRules() with { InitialPopulation = 40.4f };
+		var expected = new CivilizationSimulation(ball, capacity, rules, 7);
+		var simulation = new CivilizationSimulation(ball, capacity, rules, 7);
+		var playback = new CivilizationPlayback(simulation);
+		playback.Apply(new CivilizationCommand.SetSpeed(4));
+		playback.Apply(new CivilizationCommand.Play());
+		playback.Apply(new CivilizationCommand.Seek(1000));
+		for (int turn = 0; turn < 7; turn++)
+		{
+			playback.AdvanceIfDue();
+			expected.AdvanceTurn();
+		}
+		var published = playback.CommitFrame();
+		for (int turn = 0; turn < 250; turn++) playback.AdvanceIfDue();
+		Program.True(simulation.SettlementCount > published.Snapshot.Villages.Count, "恢复前应产生未提交的新村庄");
+		playback.RestoreLastFrame();
+		Program.True(playback.Status == EvolutionControlStatus.Paused && !playback.AdvanceIfDue(),
+			"恢复不能延续原来的快进任务");
+		CheckSameVillages(playback.CommitFrame().Snapshot, expected.Capture());
+		playback.Apply(new CivilizationCommand.Play());
+		for (int turn = 0; turn < 250; turn++)
+		{
+			playback.Elapse(0.25);
+			Program.True(playback.AdvanceIfDue() && !playback.AdvanceIfDue(), "恢复后应保留 4 倍速且不补算旧时间");
+			expected.AdvanceTurn();
+			CheckSameVillages(playback.CommitFrame().Snapshot, expected.Capture());
+		}
+	}
+
+	public static void FailedSnapshotKeepsCommittedTurn()
+	{
+		Ball ball = SmallBall();
+		var rules = SmallRules() with
+		{
+			InitialSettlements = 2, MaxSettlements = 2, InitialPopulation = 600_000_000f, GrowthRate = 2f
+		};
+		var playback = new CivilizationPlayback(new CivilizationSimulation(ball, UniformCapacity(ball, 1_500_000_000f), rules, 7));
+		var initial = playback.CommitFrame();
+		playback.Apply(new CivilizationCommand.Step());
+		Program.Throws(() => playback.CommitFrame(), "总人口溢出时不能提交回合");
+		playback.RestoreLastFrame();
+		CheckSameVillages(playback.CommitFrame().Snapshot, initial.Snapshot);
+	}
+
+	public static void ExpansionSitesRespectOccupancy()
+	{
+		int[][] neighbors = [[1], [0, 3, 2], [1, 4], [1], [2]];
+		var sites = new SettlementSites(neighbors, [10, 0, 20, 20, 100], 2);
+		sites.Occupy(0);
+		Program.True(sites.TryFindExpansionSite(0, out int first) && first == 2, "半径内同分按格号，不能越过搜索半径");
+		sites.Occupy(first);
+		Program.True(sites.TryFindExpansionSite(0, out int second) && second == 3, "占用后应改选其余格子");
+		sites.Occupy(second);
+		Program.True(!sites.TryFindExpansionSite(0, out _) && !sites.TryFindExpansionSite(0, out _),
+			"满占的邻域不能重复分裂");
+		sites.Reset();
+		sites.Occupy(0);
+		Program.True(sites.TryFindExpansionSite(0, out int restored) && restored == first, "回退释放格子后必须恢复可选状态");
+	}
+
+	public static void SettlementsStabilizeOnlyAfterAllChanges()
+	{
+		Ball ball = SmallBall();
+		var rules = SmallRules() with { InitialSettlements = 1, MaxSettlements = 1, InitialPopulation = 1f };
+		var growing = new CivilizationSimulation(ball, UniformCapacity(ball, 10f), rules, 7);
+		growing.AdvanceTurn();
+		Program.True(growing.Capture().TotalPopulation == 1, "首轮微小增长尚未显示");
+		for (int turn = 0; turn < 50; turn++) growing.AdvanceTurn();
+		Program.True(growing.Capture().TotalPopulation > 1, "整数读数未变化不能冻结浮点人口");
+
+		var splitting = new CivilizationSimulation(ball, UniformCapacity(ball, 1f), rules with { MaxSettlements = 4 }, 7);
+		var initial = splitting.Capture();
+		for (int turn = 0; turn < 10; turn++) splitting.AdvanceTurn();
+		var stable = splitting.Capture();
+		Program.True(stable.Villages.Count == 4 && initial.Villages.Count == 1, "人口不增长时仍可分裂出新村庄");
+		splitting.AdvanceTurn();
+		var next = splitting.Capture();
+		Program.True(next.Turn == 11 && stable.Turn == 10 && ReferenceEquals(next.Villages, stable.Villages),
+			"稳态继续推进年份，同时复用只读村庄表");
 	}
 
 	const float CellCapacity = 1000f;

@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.Immutable;
+using System.Runtime.InteropServices;
 using Godot;
 using World.Data;
 using World.Data.Civilization;
@@ -14,7 +15,6 @@ namespace World.Logic;
 /// </summary>
 public sealed class CivilizationSimulation
 {
-	const float MinimumCellCapacity = 1f;
 	const float MinimumPopulation = 1f;
 
 	readonly record struct SettlementState(int CellIndex, float Population);
@@ -22,11 +22,12 @@ public sealed class CivilizationSimulation
 	readonly Ball _ball;
 	readonly float[] _capacity;
 	readonly CivilizationRules _rules;
-	readonly int[] _settlementOfCell;
+	readonly SettlementSites _sites;
 	readonly List<SettlementState> _settlements = new();
-	readonly HashSet<int> _visited = new();
-	readonly Queue<int> _frontier = new();
+	readonly List<SettlementState> _committedSettlements = new();
+	int _committedTurn = -1;
 	CivilizationSnapshot _lastCapture;
+	int? _stableSince;
 	int _turn;
 
 	public CivilizationSimulation(Ball ball, float[] cellCapacity, CivilizationRules rules, int seed)
@@ -38,8 +39,7 @@ public sealed class CivilizationSimulation
 		_rules = rules ?? throw new ArgumentNullException(nameof(rules));
 		_rules.Validate();
 		_capacity = (float[])cellCapacity.Clone();
-		_settlementOfCell = new int[_capacity.Length];
-		Array.Fill(_settlementOfCell, -1);
+		_sites = new SettlementSites(ball.CellNeighbors, _capacity, rules.SplitSearchHops);
 		PlaceInitialSettlements(seed);
 	}
 
@@ -50,15 +50,53 @@ public sealed class CivilizationSimulation
 	public void AdvanceTurn()
 	{
 		if (_turn == int.MaxValue) throw new InvalidOperationException("已到达最大回合数。");
-		GrowPopulation();
-		SplitOverloadedSettlements();
+		if (!_stableSince.HasValue) AdvanceSettlements();
 		_turn++;
+	}
+
+	void AdvanceSettlements()
+	{
+		int previousCount = _settlements.Count;
+		bool populationChanged = GrowPopulation();
+		SplitOverloadedSettlements();
+		// 固定承载与规则下，实际浮点人口和占地均未变化才会进入稳态。显示用的整数人口不能作判据。
+		if (!populationChanged && previousCount == _settlements.Count) _stableSince = _turn;
+	}
+
+	/// <summary>只保留最近一次提交的原始浮点人口与格号。成功构建完整帧后才更新恢复点。</summary>
+	internal void CommitTurn()
+	{
+		if (_committedTurn == _turn) return;
+		if (_stableSince == null || _committedTurn < _stableSince)
+		{
+			_committedSettlements.EnsureCapacity(_settlements.Count);
+			_committedSettlements.Clear();
+			_committedSettlements.AddRange(_settlements);
+		}
+		_committedTurn = _turn;
+	}
+
+	internal void RestoreCommittedTurn()
+	{
+		if (_committedTurn < 0) throw new InvalidOperationException("尚未提交完整回合。");
+		_settlements.Clear();
+		_settlements.AddRange(_committedSettlements);
+		_sites.Reset();
+		foreach (var settlement in _settlements) _sites.Occupy(settlement.CellIndex);
+		_turn = _committedTurn;
+		_stableSince = null;
+		_lastCapture = null;
 	}
 
 	/// <summary>同一回合复用快照。未改变的村庄值可跨回合共享。</summary>
 	public CivilizationSnapshot Capture()
 	{
 		if (_lastCapture?.Turn == _turn) return _lastCapture;
+		if (_stableSince is int start && _lastCapture?.Turn >= start)
+		{
+			_lastCapture = _lastCapture.WithTurn(_turn);
+			return _lastCapture;
+		}
 		var villages = ImmutableArray.CreateBuilder<Village>(_settlements.Count);
 		for (int index = 0; index < _settlements.Count; index++)
 		{
@@ -78,7 +116,7 @@ public sealed class CivilizationSimulation
 		var candidates = new List<(int Cell, float Score)>();
 		for (int cell = 0; cell < _capacity.Length; cell++)
 		{
-			if (_capacity[cell] < MinimumCellCapacity) continue;
+			if (!_sites.IsHabitable(cell)) continue;
 			float jitter = 0.85f + 0.3f * Hash01(seed, cell);
 			candidates.Add((cell, _capacity[cell] * jitter));
 		}
@@ -109,18 +147,22 @@ public sealed class CivilizationSimulation
 		}
 	}
 
-	void GrowPopulation()
+	bool GrowPopulation()
 	{
-		for (int index = 0; index < _settlements.Count; index++)
+		bool changed = false;
+		// 增长阶段只更新人口，分裂在下一阶段执行，遍历期间列表长度固定。
+		foreach (ref var settlement in CollectionsMarshal.AsSpan(_settlements))
 		{
-			SettlementState settlement = _settlements[index];
 			float capacity = _capacity[settlement.CellIndex];
 			if (capacity <= 0f) continue;
 			float population = settlement.Population;
 			population += population * _rules.GrowthRate * (1f - population / capacity);
 			population = MathF.Max(MinimumPopulation, MathF.Min(population, capacity));
-			_settlements[index] = settlement with { Population = population };
+			if (population == settlement.Population) continue;
+			changed = true;
+			settlement = settlement with { Population = population };
 		}
+		return changed;
 	}
 
 	void SplitOverloadedSettlements()
@@ -133,7 +175,7 @@ public sealed class CivilizationSimulation
 			float capacity = _capacity[settlement.CellIndex];
 			if (capacity <= 0f) continue;
 			if (settlement.Population < capacity * _rules.SplitPopulationFraction) continue;
-			if (!TryFindSplitCell(settlement.CellIndex, out int targetCell)) continue;
+			if (!_sites.TryFindExpansionSite(settlement.CellIndex, out int targetCell)) continue;
 
 			float daughterPopulation = settlement.Population * _rules.SplitPopulationShare;
 			_settlements[index] = settlement with { Population = settlement.Population - daughterPopulation };
@@ -141,41 +183,9 @@ public sealed class CivilizationSimulation
 		}
 	}
 
-	/// <summary>在邻域内找承载最高、且未被占用的空格；同分取格号最小。</summary>
-	bool TryFindSplitCell(int originCell, out int targetCell)
-	{
-		targetCell = -1;
-		float bestCapacity = 0f;
-		_visited.Clear();
-		_frontier.Clear();
-		_visited.Add(originCell);
-		_frontier.Enqueue(originCell);
-		for (int hop = 0; hop < _rules.SplitSearchHops && _frontier.Count > 0; hop++)
-		{
-			for (int remaining = _frontier.Count; remaining > 0; remaining--)
-			{
-				int cell = _frontier.Dequeue();
-				foreach (int neighbor in _ball.CellNeighbors[cell])
-				{
-					if (!_visited.Add(neighbor)) continue;
-					if (hop + 1 < _rules.SplitSearchHops) _frontier.Enqueue(neighbor);
-					if (_settlementOfCell[neighbor] >= 0) continue;
-					float capacity = _capacity[neighbor];
-					if (capacity < MinimumCellCapacity) continue;
-					bool worse = targetCell >= 0
-						&& (capacity < bestCapacity || (capacity == bestCapacity && neighbor > targetCell));
-					if (worse) continue;
-					bestCapacity = capacity;
-					targetCell = neighbor;
-				}
-			}
-		}
-		return targetCell >= 0 && bestCapacity >= MinimumCellCapacity;
-	}
-
 	void AddSettlement(int cell, float population)
 	{
-		_settlementOfCell[cell] = _settlements.Count;
+		_sites.Occupy(cell);
 		_settlements.Add(new SettlementState(cell, MathF.Max(MinimumPopulation, population)));
 	}
 
