@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Json.Nodes;
 using System.Text.Unicode;
 using World.Data;
 
@@ -55,7 +56,7 @@ public class WorldParams
 	};
 
 	static bool IsSection(Type t) =>
-		t == typeof(PlateSpec) || t == typeof(TerrainSpec) || t == typeof(EvolutionSpec);
+		t == typeof(PlateSpec) || t == typeof(TerrainSpec) || t == typeof(OceanFloorSpec);
 
 	/// <summary>读成一份新实例（直接反序列化，不做字段补齐）。解析失败 ⇒ 记问题并返回 null；
 	/// 段缺失记问题但实例照返——不变量由调用方检查。</summary>
@@ -99,6 +100,26 @@ public class WorldParams
 		return json;
 	}
 
+	// 老参数档把海盆参数放在地壳演化段。只取仍影响静态海底的四个字段，不改写源文件。
+	static WorldSpec DeserializeSpec(string json)
+	{
+		if (!json.Contains("\"Evolution\"", StringComparison.Ordinal))
+			return JsonSerializer.Deserialize<WorldSpec>(json, JsonOptions);
+
+		var document = JsonNode.Parse(json, documentOptions: new JsonDocumentOptions
+			{ CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true });
+		if (document is JsonObject root && root.Remove("Evolution", out var old) && !root.ContainsKey("OceanFloor"))
+		{
+			if (old is not JsonObject legacy) throw new JsonException("旧海盆参数必须是对象。");
+			var ocean = new JsonObject();
+			foreach (string field in new[] { nameof(OceanFloorSpec.InitialOceanAgeMa), nameof(OceanFloorSpec.NewOceanElevationM),
+				nameof(OceanFloorSpec.CoolingDepthMPerSqrtMa), nameof(OceanFloorSpec.MaxCoolingAgeMa) })
+				if (legacy.Remove(field, out var value)) ocean[field] = value;
+			root["OceanFloor"] = ocean;
+		}
+		return document.Deserialize<WorldSpec>(JsonOptions);
+	}
+
 	static WorldSpec ReadJson(string json, List<string> list)
 	{
 		if (string.IsNullOrWhiteSpace(json))
@@ -109,7 +130,7 @@ public class WorldParams
 
 		try
 		{
-			var spec = JsonSerializer.Deserialize<WorldSpec>(json, JsonOptions);
+			var spec = DeserializeSpec(json);
 			if (spec == null)
 			{
 				list.Add("世界定义的根节点不是对象（JSON 解析返回 null）。");
@@ -119,15 +140,15 @@ public class WorldParams
 			// 留着是防"有人把段改成可空 / 去掉初值"。
 			if (spec.Plate == null) list.Add($"世界定义缺 {nameof(WorldSpec.Plate)} 段（该段保持现值）。");
 			if (spec.Terrain == null) list.Add($"世界定义缺 {nameof(WorldSpec.Terrain)} 段（该段保持现值）。");
-			if (spec.Evolution == null) list.Add($"世界定义缺 {nameof(WorldSpec.Evolution)} 段（该段保持现值）。");
+			if (spec.OceanFloor == null) list.Add($"世界定义缺 {nameof(WorldSpec.OceanFloor)} 段（该段保持现值）。");
 			try
 			{
-				spec.Evolution?.Validate();
+				spec.OceanFloor?.Validate();
 			}
 			catch (ArgumentException e)
 			{
 				// 整层拒绝而不是半应用：非法值交给 Reload 保留上一层。
-				list.Add($"Evolution 段非法：{e.Message}");
+				list.Add($"OceanFloor 段非法：{e.Message}");
 				return null;
 			}
 			return spec;
@@ -221,15 +242,15 @@ public class WorldParams
 			return list;
 		}
 
-		if (target is EvolutionSpec evolution)
+		if (target is OceanFloorSpec oceanFloor)
 		{
-			var candidate = new EvolutionSpec();
-			evolution.CopyTo(candidate);
+			var candidate = new OceanFloorSpec();
+			oceanFloor.CopyTo(candidate);
 			property.SetValue(candidate, parsed);
 			try { candidate.Validate(); }
 			catch (ArgumentException e)
 			{
-				list.Add($"演化参数未修改：{e.Message}");
+				list.Add($"海盆参数未修改：{e.Message}");
 				LastProblems = list;
 				return list;
 			}

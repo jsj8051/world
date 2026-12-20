@@ -23,19 +23,18 @@ static partial class SeasonalCirculationExperiment
 		{
 			var spec = new WorldSpec { Layout = sample.Item1, Seed = sample.Item2 };
 			Console.WriteLine($"Generating {spec.Layout} seed {spec.Seed} at res4...");
-			var simulation = new WorldGenSimulation(4, 2f);
-			LegacyWorldGeneration.RunStatic(simulation, spec);
+			var simulation = MapSamples.Generate(4, spec);
 			passed &= ValidateFaceTransport(coarseBall, simulation, spec, audit);
 		}
 		return passed ? 0 : 1;
 	}
 
-	static bool ValidateFaceTransport(Ball coarseBall, WorldGenSimulation simulation, WorldSpec worldSpec, Audit audit)
+	static bool ValidateFaceTransport(Ball coarseBall, IWorldFactsSource simulation, WorldSpec worldSpec, Audit audit)
 	{
 		var facts = simulation.Facts;
 		var spec = worldSpec.Climate;
-		var fineBall = simulation.Ball;
-		var fineGrid = ClimateGrid.From(fineBall, simulation.Terrain, facts.SeaLevelM);
+		var fineBall = simulation.Facts.Ball;
+		var fineGrid = ClimateGrid.From(fineBall, MapSamples.ReadTerrain(simulation.Facts), facts.SeaLevelM);
 		var lowClosure = new ClimateSpec();
 		spec.CopyTo(lowClosure);
 		lowClosure.FrictionSurface *= spec.FrictionLowFactor;

@@ -9,6 +9,7 @@ internal sealed class ConfigSuite : ITestSuite
 
 	public IReadOnlyList<TestCase> Cases() => new[]
 	{
+		new TestCase("旧海盆设置兼容读取并只保存静态参数", GenerationConfigLogicTests.LegacyOceanSettingsPreserveBaseHeight),
 		new TestCase("Generation config defaults", GenerationConfigStructureTests.DefaultsAndEnumSelectionsAreValid),
 		new TestCase("Generation config plate bounds", GenerationConfigStructureTests.PlateCountEnforcesApprovedBounds),
 		new TestCase("Generation config unknown enums", GenerationConfigStructureTests.UnknownEnumValuesAreRejected),

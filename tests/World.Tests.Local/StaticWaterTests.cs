@@ -63,7 +63,7 @@ internal static class StaticWaterTests
 		var spec = new WorldSpec { Seed = 42, Layout = ContinentLayout.Earthlike };
 		var first = StaticWorldGenerator.Generate(ball, spec, style: style).Facts;
 		var second = StaticWorldGenerator.Generate(ball, spec, style: style).Facts;
-		Program.True(first.SculptingRoundIndex == null && first.SourceTimeMa == null && first.Evolution == null,
+		Program.True(first.SourceTimeMa == null && first.Surface.Projected == null,
 			"静态地图不应带有地壳演化时间");
 		Program.True(first.HeightM.SequenceEqual(second.HeightM)
 			&& first.Rivers.Downstream.SequenceEqual(second.Rivers.Downstream)

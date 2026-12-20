@@ -7,6 +7,7 @@ using World.Application.Storage;
 using World.Data;
 using World.Data.Generation;
 using World.Infrastructure.Generation;
+using World.Params;
 using World.Params.Generation;
 
 namespace World.Tests;
@@ -125,6 +126,29 @@ internal static class GenerationConfigLogicTests
 			&& session.Profiles[0].Name == "Clone", "Mutable state leaked.");
 	}
 
+	internal static void LegacyOceanSettingsPreserveBaseHeight()
+	{
+		const string json = """
+			{ "Seed": 57, "Evolution": {
+				"StepYears": 90000, "InitialOceanAgeMa": 144, "NewOceanElevationM": -3000,
+				"MaxCoolingAgeMa": 100, "CoolingDepthMPerSqrtMa": 120
+			} }
+			""";
+		var loaded = WorldParams.ReadJson(json, out var problems);
+		Program.True(problems.Count == 0 && loaded.Seed == 57 && loaded.OceanFloor.AbyssElevationM() == -4200,
+			"旧参数文件应保留海底基准和洋龄上限");
+		string saved = WorldParams.ToJson(loaded, out var writeErrors);
+		Program.True(writeErrors.Count == 0 && !saved.Contains("Evolution") && !saved.Contains("StepYears"),
+			"保存新参数时不应再写入过期字段");
+		var reread = WorldParams.ReadJson(saved, out var reloadErrors);
+		Program.True(reloadErrors.Count == 0 && reread.OceanFloor.InitialOceanAgeMa == 144
+			&& reread.OceanFloor.AbyssElevationM() == -4200, "重读静态海盆参数应保持相同高度");
+		WorldParams.ReadJson("""{ "OceanFloor": { "InitialOceanAgeMa": -1 } }""", out var invalid);
+		Program.True(invalid.Count > 0, "拒绝非法洋龄");
+		WorldParams.ReadJson("""{ "Evolution": {}, "Unknown": 1 }""", out var unknown);
+		Program.True(unknown.Count > 0, "旧档兼容不应放宽无关字段校验");
+	}
+
 	public static void MapperCopiesDefaultsAndMapsEveryPreset()
 	{
 		var defaults = new WorldSpec(); defaults.Terrain.LandBaseM = 33; defaults.Climate.Months = 12;
@@ -143,8 +167,8 @@ internal static class GenerationConfigLogicTests
 		var high = GenerationConfigMapper.CreateWorldSpec(config, defaults);
 		Program.True(high.Terrain.SeaLevelM == 100 && high.Terrain.VerticalScale == 26 && high.Climate.Insolation == 1.1f
 			&& high.Climate.SeasonalBaseC == 37.5f && high.Climate.PrecipBaseMmPerMonth == 40, "High presets incorrect.");
-		high.Terrain.LandBaseM = 99; high.Climate.Months = 4; high.Evolution.StepYears = 1; high.Plate.MaxSpeed = 99;
-		Program.True(defaults.Terrain.LandBaseM == 33 && defaults.Climate.Months == 12 && defaults.Evolution.StepYears != 1
+		high.Terrain.LandBaseM = 99; high.Climate.Months = 4; high.OceanFloor.InitialOceanAgeMa = 1; high.Plate.MaxSpeed = 99;
+		Program.True(defaults.Terrain.LandBaseM == 33 && defaults.Climate.Months == 12 && defaults.OceanFloor.InitialOceanAgeMa != 1
 			&& defaults.Plate.MaxSpeed != 99 && low.Terrain.LandBaseM == 33, "Mapper mutated or shared defaults.");
 	}
 

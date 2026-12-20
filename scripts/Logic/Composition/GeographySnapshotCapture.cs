@@ -44,7 +44,7 @@ internal static class GeographySnapshotCapture
 			var physical = new Double3Snapshot[surface.MotionOmega.Length];
 			for (int i = 0; i < physical.Length; i++)
 			{
-				// Evolution keeps the original f64 angular velocity; static results only have the f32 display value.
+				// 旧地图保留原始双精度角速度，新地图只含用于显示的单精度值。
 				if (surface.PhysicalOmegaFlat != null)
 					physical[i] = new Double3Snapshot(surface.PhysicalOmegaFlat[i * 3],
 						surface.PhysicalOmegaFlat[i * 3 + 1], surface.PhysicalOmegaFlat[i * 3 + 2]);

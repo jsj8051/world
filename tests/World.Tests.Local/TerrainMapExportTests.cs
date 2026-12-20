@@ -178,8 +178,7 @@ internal static class TerrainMapExportTests
 
 	static IWorldFactsSource CreateReadySource()
 	{
-		var simulation = new WorldGenSimulation(1, PlanetGeometry.ProductionRadius);
-		LegacyWorldGeneration.RunStatic(simulation, new WorldSpec());
+		var simulation = MapSamples.Generate(1, new WorldSpec());
 		return simulation;
 	}
 

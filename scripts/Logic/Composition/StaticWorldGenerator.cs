@@ -7,7 +7,7 @@ using World.H3Grid;
 
 namespace World.Logic;
 
-/// <summary>从静态陆面和一个代表水文年生成可保存的地图，不建立地壳演化会话。</summary>
+/// <summary>从静态陆面和一个代表水文年生成可保存的地图。</summary>
 public static class StaticWorldGenerator
 {
 	sealed record StaticWorld(WorldFacts Facts) : IWorldFactsSource;
@@ -57,7 +57,7 @@ public static class StaticWorldGenerator
 		var index = new IndexPipeline();
 		index.Run(ball, terrain, hydrology.Rivers);
 		var biomes = BiomeClassifier.Classify(ball, terrain, climate, hydrology.Lakes, cancellation);
-		var facts = new WorldFacts(ball, plate, terrain, climate, hydrology, index, null, sea, biomeByCell: biomes);
+		var facts = new WorldFacts(ball, plate, terrain, climate, hydrology, index, sea, biomeByCell: biomes);
 		cancellation.ThrowIfCancellationRequested();
 		return new StaticWorld(facts);
 	}

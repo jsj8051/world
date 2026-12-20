@@ -168,7 +168,7 @@ internal sealed class ConservativeWindSolver
 
 	/// <summary>
 	/// 只解低空闭合（水汽输送层），地面与自由低层风由摩擦/科氏角的局部响应推导。
-	/// 这是雕刻世界的诊断近似：保留三档风的顺序与偏转趋势，不为展示层重复解两次椭圆方程。
+	/// 诊断近似保留三档风的顺序与偏转趋势，不为展示层重复解两次椭圆方程。
 	/// </summary>
 	public (Vector3[] Surface, Vector3[] Low, Vector3[] Free) SolveMonth(float[] targetPressureHpa,
 		int[] upstream, float[] speed, CancellationToken cancellation)

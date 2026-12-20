@@ -4,7 +4,7 @@ using World.H3Grid;
 
 namespace World.Logic;
 
-/// <summary>固定地形的流向与上游遍历顺序。演化沿用默认填洼策略，静态河谷沿真实地表排水。</summary>
+/// <summary>固定地形的流向与上游遍历顺序。静态河谷沿实际河床排水。</summary>
 internal sealed class HydrologyRoutingPlan
 {
 	readonly Ball _ball;

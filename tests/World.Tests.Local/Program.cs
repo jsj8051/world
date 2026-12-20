@@ -43,50 +43,11 @@ static class Program
 			StaticTerrainAudit.Run(int.Parse(args[1]), int.Parse(args[2]), args.Length == 4 ? args[3] : null);
 			return 0;
 		}
-		if (args.Length is 4 or 5 && args[0] == "--earthlike-audit")
-		{
-			EarthlikeAudit.Run(int.Parse(args[1]), int.Parse(args[2]), args[3], args.Length == 5 ? args[4] : null);
-			return 0;
-		}
-		if (args.Length == 5 && args[0] == "--orogeny-audit")
-		{
-			PlateMotionAudit.Run(int.Parse(args[1]), int.Parse(args[2]), int.Parse(args[3]), args[4], traceOrogeny: true);
-			return 0;
-		}
-		if (args.Length is 5 or 6 or 7 && args[0] == "--plate-motion-audit")
-		{
-			PlateMotionAudit.Run(int.Parse(args[1]), int.Parse(args[2]), int.Parse(args[3]), args[4],
-				args.Length >= 6 ? int.Parse(args[5]) : null, args.Length == 7 ? int.Parse(args[6]) : 0);
-			return 0;
-		}
 		if (args.Length == 4 && args[0] == "--river-network-audit")
 		{
 			RiverNetworkAudit.Run(int.Parse(args[1]), int.Parse(args[2]), args[3]);
 			return 0;
 		}
-		if (args.Length == 5 && args[0] == "--sculpting-batch-audit")
-		{
-			if (args[3] is not ("batch" or "complete")) throw new ArgumentException("Mode must be batch or complete.");
-			SculptingBatchAudit.Run(int.Parse(args[1]), int.Parse(args[2]), args[3] == "batch", args[4]);
-			return 0;
-		}
-		if (args.Length == 4 && args[0] == "--plate-fracture-audit")
-		{
-			PlateFractureAudit.Run(int.Parse(args[1]), int.Parse(args[2]), args[3]);
-			return 0;
-		}
-		if (args.Length == 2 && args[0] == "--discrete-rotation-audit")
-		{
-			DiscreteRotationAudit.Run(int.Parse(args[1]));
-			return 0;
-		}
-
-		if (args.Length == 1 && args[0] == "--sculpting-production")
-		{
-			SculptingGenerationTests.ProductionScaleSmoke();
-			return 0;
-		}
-
 		if (args.Length == 1 && args[0] == "--seasonal-circulation")
 			return SeasonalCirculationExperiment.Run();
 
@@ -145,38 +106,6 @@ static class Program
 			WorldSmoke.Run(args.Length > 1 ? int.Parse(args[1]) : 3,
 				args.Length > 2 && !args[2].StartsWith("--") ? int.Parse(args[2]) : 0,
 				Array.IndexOf(args, "--csv") >= 0);
-			return 0;
-		}
-
-		if (args.Length > 0 && args[0] == "--evolve")
-		{
-			EvolutionSmoke.Run(args.Length > 1 ? int.Parse(args[1]) : 1,
-				args.Length > 2 ? int.Parse(args[2]) : 1);
-			return 0;
-		}
-
-		if (args.Length > 0 && args[0] == "--evolve-world")
-		{
-			EvolutionSmoke.CheckWorld(args.Length > 1 ? int.Parse(args[1]) : 4,
-				args.Length > 2 ? int.Parse(args[2]) : 100);
-			return 0;
-		}
-
-		if (args.Length > 0 && args[0] == "--evolve-session")
-		{
-			EvolutionSessionSmoke.Run();
-			return 0;
-		}
-
-		if (args.Length > 0 && args[0] == "--evolve-audit")
-		{
-			EvolutionSmoke.Audit(args.Length > 1 ? int.Parse(args[1]) : 4);
-			return 0;
-		}
-
-		if (args.Length == 2 && args[0] == "--ridge-transport")
-		{
-			RidgeTransportAudit.Run(args[1]);
 			return 0;
 		}
 
@@ -239,7 +168,7 @@ static class Program
 		return selected.Distinct().OrderBy(suite => suite.Order).ThenBy(suite => suite.Name, StringComparer.Ordinal).ToArray();
 	}
 
-	static bool DefaultExcluded(ITestSuite suite) => suite.Name is "evolution" or "production";
+	static bool DefaultExcluded(ITestSuite suite) => suite.Name == "production";
 
 	static void ListSuites()
 	{

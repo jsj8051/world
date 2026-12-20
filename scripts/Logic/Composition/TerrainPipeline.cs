@@ -39,13 +39,6 @@ public sealed class TerrainPipeline
 		=> _impl.LoadSaved(heightM, finalLand, finalLandFraction, finalLandmassId, finalLandmassCount,
 			finalDistToCoast, finalDistToLand, tectonic);
 
-	internal void Initialize(Ball ball, WorldSpec spec, PlatePipeline plate)
-	{
-		var height = TerrainManager.BuildInitialHeight(ball, spec, plate.Crust, plate.LandBaseDropM);
-		// 构造图展示初始运动方向，不能将它预先写入地形。
-		SetSurface(ball, height, spec.Terrain.SeaLevelM, BuildTectonicInfluence(ball, plate));
-	}
-
 	internal static TectonicInfluenceSet BuildTectonicInfluence(Ball ball, PlatePipeline plate)
 		=> TectonicInfluenceOps.Build(ball, plate.Boundaries, plate.Plates, plate.Crust,
 			plate.PlateOfCell, plate.Boundary.EdgeMotion, TectonicInfluenceOps.WorldSearchRadiusKm, plate.Boundary);

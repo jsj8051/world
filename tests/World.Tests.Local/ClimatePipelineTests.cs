@@ -7,8 +7,8 @@ using World.Logic;
 
 namespace World.Tests;
 
-/// <summary>钉住气候雕刻模块的无时间状态与单轮同源口径。</summary>
-static class ClimateSculptingModuleTests
+/// <summary>验证气候管线的输入隔离、冷暖源和可重复性。</summary>
+static class ClimatePipelineTests
 {
 	internal static void SingleCoastalWarmthSourceIsAdopted()
 	{
@@ -37,22 +37,6 @@ static class ClimateSculptingModuleTests
 			&& first.Precipitation.AnnualMm.SequenceEqual(second.Precipitation.AnnualMm)
 			&& first.OceanCurrents.Warmth.SequenceEqual(second.OceanCurrents.Warmth),
 			"相同地形与配置必须逐位复现，气候不得保留跨轮状态");
-	}
-
-	internal static void DerivedModulesShareOneRound()
-	{
-		var spec = new WorldSpec { Seed = 42 };
-		var simulation = new WorldGenSimulation(1, 2f);
-		LegacyWorldGeneration.RunStatic(simulation, spec);
-		var sculpting = new WorldSculptingGeneration(simulation.Facts, spec);
-		var candidate = sculpting.PrepareNext(CancellationToken.None);
-		var data = candidate.Round.Data;
-
-		Program.True(
-			data.Read<ClimateSculptingModule.Result>(ClimateSculptingModule.ModuleId).Round.Index == 1
-			&& data.Read<HydrologySculptingModule.Result>(HydrologySculptingModule.ModuleId).Round.Index == 1
-			&& data.Read<BiomeSculptingModule.Result>(BiomeSculptingModule.ModuleId).Round.Index == 1,
-			"气候、水文、群系模块输出必须属于同一个雕刻轮");
 	}
 
 	internal static void CachedWindGeometryKeepsTerrainAndRotationCurrent()
@@ -85,9 +69,9 @@ static class ClimateSculptingModuleTests
 	static (Ball Ball, TerrainPipeline Terrain, WorldSpec Spec, float SeaLevelM) BuildTerrain()
 	{
 		var spec = new WorldSpec { Seed = 42 };
-		var simulation = new WorldGenSimulation(1, 2f);
-		LegacyWorldGeneration.RunStatic(simulation, spec);
-		return (simulation.Ball, simulation.Terrain, spec, simulation.Facts.SeaLevelM);
+		var ball = new Ball(1, PlanetGeometry.ProductionRadius);
+		var terrain = StaticTerrainGenerator.Generate(ball, spec).Terrain;
+		return (ball, terrain, spec, spec.Terrain.SeaLevelM);
 	}
 
 	static CoarseLayer CoarseFor(Ball ball) => ball.Res > 2 ? CoarseLayer.Parent(ball, 2) : null;

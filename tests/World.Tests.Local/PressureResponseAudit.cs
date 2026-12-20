@@ -13,16 +13,11 @@ static class PressureResponseAudit
 	public static int Run()
 	{
 		var spec = new WorldSpec { Seed = 42, Layout = ContinentLayout.Earthlike };
-		Console.WriteLine("[PRESSURE-RESPONSE] Generating H3 res4 through the production sculpting pipeline...");
-		var simulation = new WorldGenSimulation(4, 2f);
-		var (plate, terrain) = simulation.PrepareInitialSurface(spec, CancellationToken.None);
-		var sculpting = new WorldSculptingGeneration(simulation.Ball, plate, terrain, spec);
-		var candidate = sculpting.PrepareNext(CancellationToken.None);
-		sculpting.Commit(candidate);
-		simulation.Publish(candidate.Presentation);
+		Console.WriteLine("[PRESSURE-RESPONSE] Generating H3 res4 through the production static map pipeline...");
+		var simulation = MapSamples.Generate(4, spec);
 		var facts = simulation.Facts;
-		var grid = ClimateGrid.From(simulation.Ball, simulation.Terrain, facts.SeaLevelM);
-		var coarse = CoarseLayer.Parent(simulation.Ball, 2);
+		var grid = ClimateGrid.From(simulation.Facts.Ball, MapSamples.ReadTerrain(simulation.Facts), facts.SeaLevelM);
+		var coarse = CoarseLayer.Parent(simulation.Facts.Ball, 2);
 		var model = PressureFieldModel.Create(grid, spec.Climate, coarse);
 		var insolation = MonthlyInsolation.BuildYear(facts.TemperatureMonthlyC.Length, spec.Climate.ObliquityDeg);
 		var seaLevel = new float[grid.Count];

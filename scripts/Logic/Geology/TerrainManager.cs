@@ -5,7 +5,7 @@ using World.H3Grid;
 
 namespace World.Logic;
 
-/// <summary>生成初始地表并从当前海拔派生陆海事实。板块运动和侵蚀由演化模块处理。</summary>
+/// <summary>从海陆基底生成地表，并从最终海拔派生陆海事实。</summary>
 public sealed class TerrainManager
 {
 	/// <summary>逐格最终海拔（米；已乘 <see cref="TerrainSpec.VerticalScale"/>；渲染 / 信息卡 / 下游阶段的唯一来源）。</summary>
@@ -26,17 +26,11 @@ public sealed class TerrainManager
 	/// <summary>本阶段的构造影响场（地形与地壳图共用同一份）。</summary>
 	public TectonicInfluenceSet Tectonic { get; private set; } = null;
 
-	/// <summary>第 0 轮只铺陆面、岸坡和初始洋底。板块边界和相对运动不参与定高。</summary>
-	internal static float[] BuildInitialHeight(Ball ball, WorldSpec spec, CrustField crust, float landBaseDropM)
-		=> BuildBaseSurface(ball, spec, crust, landBaseDropM).HeightM;
-
 	/// <summary>陆面和洋底合成后保留原始陆壳及内陆程度，用于静态地形的高原选址。</summary>
 	internal static (float[] HeightM, bool[] Continental, float[] Inland) BuildBaseSurface(
 		Ball ball, WorldSpec spec, CrustField crust, float landBaseDropM)
 	{
 		TerrainSpec terrain = spec.Terrain;
-		EvolutionSpec evolution = spec.Evolution;
-		evolution.Validate();
 		float scale = HeightScale(terrain);
 		float seaM = terrain.SeaLevelM / scale;
 		var continental = ContinentalMask(crust);
@@ -54,10 +48,7 @@ public sealed class TerrainManager
 			aboveSea[i] = height[i] > seaM;
 		});
 
-		// 初始洋龄已经计入洋底基准，之后每轮只计算新增的冷却沉降。
-		double initialAge = Math.Min(evolution.InitialOceanAgeMa, evolution.MaxCoolingAgeMa);
-		float abyssDepth = (float)((evolution.NewOceanElevationM
-			- evolution.CoolingDepthMPerSqrtMa * Math.Sqrt(initialAge)) / scale);
+		float abyssDepth = (float)(spec.OceanFloor.AbyssElevationM() / scale);
 		var ocean = OceanDepthOps.BuildBase(ball, spec.Seed, terrain, continental, aboveSea, abyssDepth, margin);
 		for (int i = 0; i < height.Length; i++)
 			height[i] = (continental[i] ? height[i] : ocean.DepthM[i]) * scale;

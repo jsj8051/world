@@ -27,7 +27,7 @@ internal sealed class TerrainSuite : ITestSuite
 		new TestCase("自由板偏置可关断", TerrainTests.FreeboardGoesSilent),
 		new TestCase("自由板偏置校验掩码长度", TerrainTests.FreeboardRejectsWrongMaskLength),
 		new TestCase("大陆边缘陆海共用接缝与宽度", TerrainTests.ContinentalMarginMeetsAtTheCrustBoundary),
-		new TestCase("第 0 轮地表与板块速度和构造地形参数无关", TerrainTests.InitialTerrainDoesNotAnticipateMotion),
+		new TestCase("造山前的海陆基底与板块速度和构造地形参数无关", TerrainTests.InitialTerrainDoesNotAnticipateMotion),
 		new TestCase("封闭浅海填到最低出口", TerrainTests.InlandShallowsFillToTheirLowestRim),
 		new TestCase("静态造山可复现且保持海底与海岸", StaticTerrainTests.ReproducesLandAndSea),
 		new TestCase("静态地形无汇聚时正确处理海平面与垂直倍率", StaticTerrainTests.RespectsHeightUnits),

@@ -6,7 +6,7 @@ using World.Utils;
 
 namespace World.Logic;
 
-/// <summary>第 0 轮陆面与大陆架共享的边缘距离及海岸过渡剖面。</summary>
+/// <summary>陆面与大陆架共享的边缘距离及海岸过渡剖面。</summary>
 internal sealed class ContinentalMargin(float[] distanceKm, float[] widthScale, float cellSpacingKm,
 	float joinHeightM)
 {

@@ -25,7 +25,7 @@ internal static class StaticTerrainAudit
 			timer.Restart();
 			var (plate, terrain) = StaticTerrainGenerator.Generate(ball, spec);
 			timer.Stop();
-			float[] initial = TerrainManager.BuildInitialHeight(ball, spec, plate.Crust, plate.LandBaseDropM);
+			float[] initial = TerrainManager.BuildBaseSurface(ball, spec, plate.Crust, plate.LandBaseDropM).HeightM;
 			var height = terrain.HeightM;
 			for (int i = 0; i < height.Length; i++)
 				if (!float.IsFinite(height[i]) || (initial[i] > 0) != (height[i] > 0)

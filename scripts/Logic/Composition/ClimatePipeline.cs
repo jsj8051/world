@@ -9,8 +9,8 @@ namespace World.Logic;
 /// <summary>
 /// 气候强迫阶段生成温度、气压、风、洋流与降雨倾向，
 /// 只消费 ① 的世界事实（海陆 / 海岸距离 / 海拔），不看生成依据。
-/// <para>没有时间积分：12 个月是同一雕刻轮的季节剖面；两次洋流求解都是同一轮内的数值求解遍数，不是时间步。</para>
-/// <para>次序不可换（后段吃前段产物）：洋流基准解是本轮唯一冷暖源，温度、月降水、存档洋流展示与
+/// <para>12 个月表示同一地表的季节变化，洋流迭代次数只控制数值求解精度。</para>
+/// <para>次序不可换（后段吃前段产物）：洋流基准解是唯一冷暖源，温度、月降水、存档洋流展示与
 /// 生物群系共用同一份 <c>coastalWarmth</c>。</para>
 /// </summary>
 public sealed class ClimatePipeline
@@ -68,7 +68,7 @@ public sealed class ClimatePipeline
 	public void Run(Ball ball, TerrainPipeline terrain, float seaLevelM, ClimateSpec spec, int seed)
 		=> Run(ball, terrain, seaLevelM, spec, seed, CancellationToken.None);
 
-	/// <param name="coarseLayer">调用方持有的粗层视图；null = 本轮用细层恒等视图。不缓存跨轮状态。</param>
+	/// <param name="coarseLayer">调用方持有的粗层视图；null = 使用细层恒等视图。</param>
 	internal void Run(Ball ball, TerrainPipeline terrain, float seaLevelM, ClimateSpec spec, int seed,
 		CancellationToken cancellation, CoarseLayer coarseLayer = null, DiagnosticWindModel.StaticGeometry staticWindGeometry = null)
 		=> Compute(ball, terrain, seaLevelM, spec, seed, cancellation, coarseLayer, staticWindGeometry, includeOceanProjection: true);

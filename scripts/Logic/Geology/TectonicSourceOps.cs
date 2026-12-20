@@ -42,8 +42,7 @@ public static class TectonicSourceOps
 			bool aRides = classified == null
 				? PlateBoundaryOps.Overrides(edge.PlateA, edge.PlateB, plates)
 				: classified.EdgeRoleA[k] == BoundarySideRole.Overriding;
-			var (typeA, typeB) = classified?.Evolution?.SideTypes(k, crust.Type[edge.CellA], crust.Type[edge.CellB])
-				?? (crust.Type[edge.CellA], crust.Type[edge.CellB]);
+			var (typeA, typeB) = (crust.Type[edge.CellA], crust.Type[edge.CellB]);
 			if (TryChannelOf(kind, typeA, typeB, aRides,
 				out TectonicChannel channelA))
 				sources.Add(new TectonicSource(k, edge.CellA, channelA));

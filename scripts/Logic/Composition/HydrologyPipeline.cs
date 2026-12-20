@@ -47,13 +47,6 @@ public sealed class HydrologyPipeline
 		};
 	}
 
-	/// <summary>只建立排水拓扑。首轮水循环之前没有累计径流和内陆蓄水。</summary>
-	internal void Initialize(Ball ball, TerrainPipeline terrain, float seaLevelM)
-	{
-		int count = terrain.HeightM.Length;
-		Run(ball, terrain, seaLevelM, new float[count], new double[count]);
-	}
-
 	public void Run(Ball ball, TerrainPipeline terrain, float seaLevelM,
 		PrecipitationModel precipitation)
 		=> Run(ball, terrain, seaLevelM, precipitation.AnnualMm, null);

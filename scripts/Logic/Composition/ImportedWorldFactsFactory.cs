@@ -36,7 +36,7 @@ internal static class ImportedWorldFactsFactory
 			snapshot.QueryIndex.NearestRiverCell.ToArray(),
 			snapshot.QueryIndex.NearestRiverDistHops.ToArray()));
 
-		var facts = new WorldFacts(ball, plate, terrain, climate, hydrology, index, null, manifest.SeaLevelM, snapshot);
+		var facts = new WorldFacts(ball, plate, terrain, climate, hydrology, index, manifest.SeaLevelM, snapshot);
 		return new ImportedWorldFactsSource(snapshot, facts);
 	}
 

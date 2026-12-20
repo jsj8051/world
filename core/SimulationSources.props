@@ -4,7 +4,6 @@
     <SimulationSource Include="$(MSBuildThisFileDirectory)../scripts/Data/**/*.cs" />
     <SimulationSource Include="$(MSBuildThisFileDirectory)../scripts/Utils/**/*.cs"
                       Exclude="$(MSBuildThisFileDirectory)../scripts/Utils/Scene/**/*.cs;$(MSBuildThisFileDirectory)../scripts/Utils/SceneReplacement.cs;$(MSBuildThisFileDirectory)../scripts/Utils/Color/**/*.cs" />
-    <SimulationSource Include="$(MSBuildThisFileDirectory)../scripts/Application/World/*.cs" />
     <SimulationSource Include="$(MSBuildThisFileDirectory)../scripts/Application/Civilization/CivilizationSession.cs" />
     <SimulationSource Include="$(MSBuildThisFileDirectory)../scripts/Application/Civilization/Playback/*.cs" />
     <SimulationSource Include="$(MSBuildThisFileDirectory)../scripts/Application/Loading/WorldGenerationJob.cs" />

@@ -192,8 +192,7 @@ internal static class MapBrowserControllerTests
 
 	static ImportedWorldFactsSource CreateSource()
 	{
-		var simulation = new WorldGenSimulation(1, PlanetGeometry.ProductionRadius);
-		LegacyWorldGeneration.RunStatic(simulation, new WorldSpec());
+		var simulation = MapSamples.Generate(1, new WorldSpec());
 		GeographySnapshot snapshot = GeographySnapshotCapture.Capture(simulation.Facts, Guid.NewGuid(),
 			"browser fixture", string.Empty, DateTimeOffset.UtcNow, "tests");
 		return ImportedWorldFactsFactory.Build(snapshot);

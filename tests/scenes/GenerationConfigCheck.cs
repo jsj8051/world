@@ -70,7 +70,6 @@ public partial class GenerationConfigCheck : Node
 			}
 			PageShellCheck.Run();
 			GD.Print($"[CONFIG-CONTROLLER] PASS {GenerationConfigControllerCheck.Run()} assertions");
-			GD.Print($"[GEOGRAPHY-CONTROLLER] PASS {GeographyEvolutionControllerCheck.Run()} assertions");
 			GD.Print($"[MAP-CATALOG-CONTROLLER] PASS {MapCatalogControllerCheck.Run()} assertions");
 			GD.Print($"[MAP-BROWSER-CONTROLLER] PASS {MapBrowserControllerCheck.Run()} assertions");
 			var initialMenu = MainMenuView.Create();

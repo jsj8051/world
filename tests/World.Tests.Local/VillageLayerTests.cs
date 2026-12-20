@@ -26,7 +26,7 @@ static class VillageLayerTests
 		foreach (WorldStage stage in Enum.GetValues<WorldStage>())
 		foreach (var mode in WorldGenMapModes.CreateAll(null))
 		{
-			bool expected = stage != WorldStage.GeographyEvolution && mode is TerrainMode;
+			bool expected = stage != WorldStage.GeographyMap && mode is TerrainMode;
 			if (VillageLayerController.IsApplicable(stage, mode, 1) != expected)
 				throw new Exception($"Unexpected village visibility: {stage}, {mode.GetType().Name}");
 			if (VillageLayerController.IsApplicable(stage, mode, 0))

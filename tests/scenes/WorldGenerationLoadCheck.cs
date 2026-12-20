@@ -1,5 +1,6 @@
 using Godot;
 using World.Application.Loading;
+using World.Application.Generation;
 using World.Data.Generation;
 
 namespace World.Tests;
@@ -30,7 +31,8 @@ public partial class WorldGenerationLoadCheck : Node
 		}
 
 		bool ok = outcome.State == WorldGenerationState.Succeeded
-			&& outcome.Result?.Source.Facts is { SculptingRoundIndex: null, Evolution: null, Rivers.MonthlyDischargeM3s.Length: 12 };
+			&& outcome.Result?.Source.Facts is { Ball.Res: WorldGenerationPresets.ProductionRes, SourceTimeMa: null,
+				Rivers.MonthlyDischargeM3s.Length: 12 };
 		GD.Print($"[GEN-CHECK] ok={ok} state={outcome.State} ms={Time.GetTicksMsec() - started} maxGap={maxGap}");
 		GetTree().Quit(ok ? 0 : 1);
 	}

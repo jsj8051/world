@@ -11,8 +11,6 @@ internal sealed class ImportedWorldFactsSource : IWorldFactsSource
 	{
 		Snapshot = MapStructure.Present(snapshot, "imported.snapshot");
 		Facts = MapStructure.Present(facts, "imported.facts");
-		MapStructure.Require(facts.Evolution == null, "imported.facts.evolution",
-			"An imported result must not retain an evolution session or frame.");
 		MapStructure.Require(facts.Ball.Res == snapshot.Manifest.H3Resolution
 			&& facts.Ball.Radius == snapshot.Manifest.RenderRadius, "imported.facts.grid",
 			"Runtime grid scale must match the snapshot.", MapIssueCode.InvalidShape);

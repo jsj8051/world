@@ -11,13 +11,13 @@ internal static class StaticTerrainTests
 {
 	internal static void ReproducesLandAndSea()
 	{
-		var simulation = new WorldGenSimulation(2, PlanetGeometry.ProductionRadius);
+		var ball = new Ball(2, PlanetGeometry.ProductionRadius);
 		var spec = new WorldSpec { Layout = ContinentLayout.Earthlike, Seed = 42 };
 		spec.Terrain.VerticalScale = 8f;
 		spec.Terrain.SeaLevelM = -37f;
-		var (referencePlate, baseline) = simulation.PrepareInitialSurface(spec, default);
-		var (plate, terrain) = StaticTerrainGenerator.Generate(simulation.Ball, spec);
-		var repeated = StaticTerrainGenerator.Generate(simulation.Ball, spec).Terrain;
+		var (referencePlate, baseline) = MapSamples.BaseSurface(ball, spec);
+		var (plate, terrain) = StaticTerrainGenerator.Generate(ball, spec);
+		var repeated = StaticTerrainGenerator.Generate(ball, spec).Terrain;
 		Program.True(plate.PlateOfCell.SequenceEqual(referencePlate.PlateOfCell)
 			&& terrain.HeightM.SequenceEqual(repeated.HeightM), "同种子板块与静态高程应可复现");
 		Program.True(terrain.FinalLand.SequenceEqual(baseline.FinalLand)

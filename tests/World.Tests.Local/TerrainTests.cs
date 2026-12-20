@@ -12,9 +12,9 @@ static class TerrainTests
 {
 	internal static void InitialTerrainDoesNotAnticipateMotion()
 	{
-		var simulation = new WorldGenSimulation(2, 2);
+		var ball = new Ball(2, 2);
 		var spec = new WorldSpec { Seed = 42, Layout = ContinentLayout.Earthlike };
-		var (moving, initial) = simulation.PrepareInitialSurface(spec, default);
+		var (moving, initial) = MapSamples.BaseSurface(ball, spec);
 		spec.Plate.MinSpeed = spec.Plate.MaxSpeed = 0;
 		spec.Terrain.MountainPeakM = spec.Terrain.OldMountainHeightM = spec.Terrain.HillsHeightM = 0;
 		spec.Terrain.PlateauShieldHeightM = spec.Terrain.RiftShoulderHeightM = spec.Terrain.RiftDepthM = 0;
@@ -22,12 +22,12 @@ static class TerrainTests
 		spec.Terrain.ErosionSteps = 0;
 		spec.Terrain.PlainsIncisionM = 0;
 		spec.Terrain.HypsometricGamma = 1;
-		var (still, baseline) = simulation.PrepareInitialSurface(spec, default);
+		var (still, baseline) = MapSamples.BaseSurface(ball, spec);
 		Program.True(moving.PlateOfCell.SequenceEqual(still.PlateOfCell) && moving.Crust.Type.SequenceEqual(still.Crust.Type)
 			&& moving.Boundary.EdgeMotion.Any(speed => speed != 0) && still.Boundary.EdgeMotion.All(speed => speed == 0),
 			"对照组只改变运动与构造参数，保留相同的板块和地壳");
 		Program.True(initial.HeightM.SequenceEqual(baseline.HeightM) && initial.FinalLand.SequenceEqual(baseline.FinalLand),
-			"第 0 轮不能根据未来运动预制山脉、裂谷、岛弧和侵蚀");
+			"造山前的海陆基底应独立于运动与构造参数");
 		Program.True(initial.FinalLand.Any(land => land) && initial.FinalLand.Any(land => !land),
 			"基础地表保留陆海分布");
 	}

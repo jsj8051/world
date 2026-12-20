@@ -20,29 +20,26 @@ internal static class RiverNetworkAudit
 		CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 		Directory.CreateDirectory(output);
 		var spec = new WorldSpec { Seed = seed, Layout = ContinentLayout.Earthlike };
-		var simulation = new WorldGenSimulation(resolution, 2);
-		var (plate, terrain) = simulation.PrepareInitialSurface(spec, default);
-		var generation = new WorldSculptingGeneration(simulation.Ball, plate, terrain, spec);
-		var candidate = generation.PrepareNext(default);
-		var facts = candidate.Presentation.Facts;
+		var facts = MapSamples.Generate(resolution, spec).Facts;
+		var (_, terrain) = MapSamples.BaseSurface(facts.Ball, spec);
 		var rivers = facts.Rivers;
-		var transported = candidate.Round.Data.Read<SculptingSurfaceTransportModule.Result>(SculptingSurfaceTransportModule.ModuleId);
+
 		var grades = RiverDisplayHierarchy.Build(rivers);
 		var report = new { Morphology = Measure(facts.Ball, facts.HeightM, rivers.Downstream, rivers.IsRiver,
 			rivers.Routing.FillDepthM), Grades = Enumerable.Range(0, 4).Select(grade =>
 			new { Grade = grade, Cells = Enumerable.Range(0, grades.Length).Count(i => rivers.IsRiver[i] && grades[i] == grade) }),
-			LongRunOrigins = LongRunOrigins(facts.Ball, rivers, transported),
+
 			Initial = MeasureTerrain(facts.Ball, terrain.HeightM) };
 		File.WriteAllText(Path.Combine(output, "report.json"), JsonSerializer.Serialize(report,
 			new JsonSerializerOptions { WriteIndented = true }));
 		using var csv = new StreamWriter(Path.Combine(output, "cells.csv"));
-		csv.WriteLine("x,y,z,height,downstream,river,fill,discharge,grade,contact,sampled");
+		csv.WriteLine("x,y,z,height,downstream,river,fill,discharge,grade");
 		for (int cell = 0; cell < facts.HeightM.Length; cell++)
 		{
 			Vector3 p = facts.Ball.CellDirs[cell];
 			csv.WriteLine($"{p.X:R},{p.Y:R},{p.Z:R},{facts.HeightM[cell]:R},{rivers.Downstream[cell]},"
 				+ $"{(rivers.IsRiver[cell] ? 1 : 0)},{rivers.Routing.FillDepthM[cell]:R},{rivers.DischargeM3s(cell):R},"
-				+ $"{grades[cell]},{transported.Contacts[cell]},{transported.SampledCells[cell]}");
+				+ $"{grades[cell]}");
 		}
 		Console.WriteLine(JsonSerializer.Serialize(report));
 	}
@@ -54,29 +51,6 @@ internal static class RiverNetworkAudit
 		var flow = new H3Hydrology();
 		flow.Generate(ball, surface.RoutingHeightM, 0);
 		return Measure(ball, heights, flow.Downstream, heights.Select(h => h > 0).ToArray(), surface.FillDepthM);
-	}
-
-	static object LongRunOrigins(Ball ball, RiverNetwork rivers, SculptingSurfaceTransportModule.Result transported)
-	{
-		var origins = new Dictionary<string, int>();
-		for (int cell = 0; cell < rivers.IsRiver.Length; cell++)
-		{
-			if (!rivers.IsRiver[cell]) continue;
-			int previous = cell, current = rivers.Downstream[cell], steps = 1;
-			if (current < 0) continue;
-			while (steps < 8 && rivers.Downstream[current] is int target && target >= 0 && rivers.IsRiver[current])
-			{
-				Vector3 p = ball.CellDirs[current];
-				Vector3 a = p - ball.CellDirs[previous], b = ball.CellDirs[target] - p;
-				if ((a - p * a.Dot(p)).Normalized().Dot((b - p * b.Dot(p)).Normalized()) < .985f) break;
-				previous = current; current = target; steps++;
-			}
-			if (steps < 8) continue;
-			string key = transported.SampledCells[cell] < 0 ? "NewSurface:" + transported.Contacts[cell]
-				: "Transported:" + transported.Contacts[cell];
-			origins[key] = origins.GetValueOrDefault(key) + 1;
-		}
-		return origins;
 	}
 
 	internal static object Measure(Ball ball, float[] height, int[] downstream, bool[] mapped, float[] fill)

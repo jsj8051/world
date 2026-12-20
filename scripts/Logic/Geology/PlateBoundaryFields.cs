@@ -26,49 +26,17 @@ public sealed class PlateBoundaryFields
 	/// <summary>逐边 B 侧角色（CellB 所在侧）。</summary>
 	public BoundarySideRole[] EdgeRoleB { get; }
 
-	internal EvolutionBoundaryField Evolution { get; }
-
 	PlateBoundaryFields(float[] edgeMotion, BoundaryKind[] edgeKind, BoundarySideRole[] edgeRoleA,
-		BoundarySideRole[] edgeRoleB, EvolutionBoundaryField evolution = null)
+		BoundarySideRole[] edgeRoleB)
 	{
 		EdgeMotion = edgeMotion;
 		EdgeKind = edgeKind;
 		EdgeRoleA = edgeRoleA;
 		EdgeRoleB = edgeRoleB;
-		Evolution = evolution;
-	}
-
-	internal static PlateBoundaryFields FromEvolution(PlateBoundarySet boundaries,
-		EvolutionBoundaryField field, Plate[] plates, double activeSpeed)
-	{
-		int count = boundaries.Edges.Length;
-		var motion = new float[count];
-		var kinds = new BoundaryKind[count];
-		var rolesA = new BoundarySideRole[count];
-		var rolesB = new BoundarySideRole[count];
-		for (int i = 0; i < count; i++)
-		{
-			PlateBoundaryEdge edge = boundaries.Edges[i];
-			kinds[i] = field.MotionKinds[i] switch
-			{
-				EvolutionMotionKind.Convergent => BoundaryKind.Convergent,
-				EvolutionMotionKind.Divergent => BoundaryKind.Divergent,
-				EvolutionMotionKind.Transform => BoundaryKind.Transform,
-				_ => BoundaryKind.Inactive,
-			};
-			motion[i] = (float)(field.NormalSpeedKmPerMa[i] / activeSpeed * PlateBoundaryOps.ActiveMotion);
-			if (kinds[i] != BoundaryKind.Convergent) continue;
-			int under = field.UnderthrustingPlateIds[i];
-			bool aRides = under < 0 ? PlateBoundaryOps.Overrides(edge.PlateA, edge.PlateB, plates) : under != edge.PlateA;
-			rolesA[i] = aRides ? BoundarySideRole.Overriding : BoundarySideRole.Underthrusting;
-			rolesB[i] = aRides ? BoundarySideRole.Underthrusting : BoundarySideRole.Overriding;
-		}
-		return new PlateBoundaryFields(motion, kinds, rolesA, rolesB, field);
 	}
 
 	/// <summary>
 	/// 用已保存的逐边结果装配（导入地图用）：原序整表复制，不重算运动 / 分类 / 角色。
-	/// 不挂 <see cref="Evolution"/>：导入结果没有演化帧可供读取。
 	/// </summary>
 	internal static PlateBoundaryFields FromSaved(float[] edgeMotion, BoundaryKind[] edgeKind,
 		BoundarySideRole[] edgeRoleA, BoundarySideRole[] edgeRoleB)
@@ -87,29 +55,9 @@ public sealed class PlateBoundaryFields
 			(BoundarySideRole[])edgeRoleA.Clone(), (BoundarySideRole[])edgeRoleB.Clone());
 	}
 
-	internal int DominantNormalEdge(PlateBoundarySet boundaries, int cell)
-	{
-		int dominant = -1;
-		double strength = 0;
-		foreach (int edge in boundaries.EdgesOfCell(cell))
-		{
-			if (EdgeKind[edge] is not (BoundaryKind.Convergent or BoundaryKind.Divergent)) continue;
-			double candidate = Math.Abs(Evolution?.NormalSpeedKmPerMa[edge] ?? EdgeMotion[edge]);
-			if (dominant < 0 || candidate > strength || (candidate == strength && edge < dominant))
-				(dominant, strength) = (edge, candidate);
-		}
-		return dominant;
-	}
-
 	/// <summary>由边界集、板块表与逐格壳型算逐边事实。入参须同属一次板块划分。</summary>
 	public static PlateBoundaryFields Build(Ball ball, PlateBoundarySet boundaries,
 		CrustField crust, Plate[] plates)
-		=> Build(ball, boundaries, crust, plates, edge =>
-			PlateBoundaryOps.MotionOfEdge(ball.CellDirs[edge.CellA], ball.CellDirs[edge.CellB],
-				plates[edge.PlateA], plates[edge.PlateB]));
-
-	internal static PlateBoundaryFields Build(Ball ball, PlateBoundarySet boundaries,
-		CrustField crust, Plate[] plates, Func<PlateBoundaryEdge, float> measure, OceanThermalState thermal = null)
 	{
 		if (ball == null) throw new ArgumentNullException(nameof(ball));
 		if (boundaries == null) throw new ArgumentNullException(nameof(boundaries));
@@ -128,14 +76,10 @@ public sealed class PlateBoundaryFields
 		Parallel.For(0, edgeCount, k =>
 		{
 			PlateBoundaryEdge edge = boundaries.Edges[k];
-			float motion = measure(edge);
+			float motion = PlateBoundaryOps.MotionOfEdge(ball.CellDirs[edge.CellA], ball.CellDirs[edge.CellB],
+				plates[edge.PlateA], plates[edge.PlateB]);
 			BoundaryKind kind = PlateBoundaryOps.KindOf(motion);
 			bool densityRides = PlateBoundaryOps.Overrides(edge.PlateA, edge.PlateB, plates);
-			if (thermal != null && crust.Type[edge.CellA] == CrustType.Oceanic && crust.Type[edge.CellB] == CrustType.Oceanic)
-			{
-				var a = thermal.Columns[edge.CellA]; var b = thermal.Columns[edge.CellB];
-				if (a.AgeMa != b.AgeMa) densityRides = a.AgeMa < b.AgeMa;
-			}
 			bool aRides = PlateBoundaryOps.Rides(crust.Type[edge.CellA], crust.Type[edge.CellB], densityRides);
 			bool bRides = PlateBoundaryOps.Rides(crust.Type[edge.CellB], crust.Type[edge.CellA], !densityRides);
 			edgeMotion[k] = motion;

@@ -99,8 +99,7 @@ static partial class SeasonalCirculationExperiment
 		{
 			var spec = new WorldSpec { Layout = sample.Layout, Seed = sample.Seed };
 			Console.WriteLine($"Generating H3 res4 {sample.Layout} seed {sample.Seed}...");
-			var simulation = new WorldGenSimulation(4, 2f);
-			LegacyWorldGeneration.RunStatic(simulation, spec);
+			var simulation = MapSamples.Generate(4, spec);
 			passed &= ValidateGeneratedWorld(coarseBall, simulation.Facts, spec, belts);
 		}
 		return passed;

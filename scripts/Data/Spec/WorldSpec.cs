@@ -4,7 +4,7 @@ namespace World.Data;
 
 /// <summary>
 /// 世界定义（身份 + 分阶段配置）：可变参数实例，由 <c>World.Params.WorldParams</c> 持有唯一一份。
-/// 不变量：<c>Plate</c> / <c>Terrain</c> / <c>Climate</c> 恒非空，且不整体替换（要改走 <see cref="CopyTo"/> 逐字段写进去）。
+/// 不变量：<c>Plate</c> / <c>Terrain</c> / <c>Climate</c> / <c>OceanFloor</c> 恒非空，且不整体替换（要改走 <see cref="CopyTo"/> 逐字段写进去）。
 /// </summary>
 public sealed class WorldSpec
 {
@@ -36,8 +36,8 @@ public sealed class WorldSpec
 	/// <summary>气候阶段配置。恒非空；生效期要改就 <see cref="CopyTo"/> 逐字段写进去。</summary>
 	public ClimateSpec Climate { get; init; } = new();
 
-	/// <summary>地壳演化配置。恒非空；参数档缺 <c>Evolution</c> 段时沿用出厂值。</summary>
-	public EvolutionSpec Evolution { get; init; } = new();
+	/// <summary>海盆基准配置。恒非空；参数档缺 <c>OceanFloor</c> 段时沿用出厂值。</summary>
+	public OceanFloorSpec OceanFloor { get; init; } = new();
 
 	/// <summary>
 	/// 逐字段复制到 <paramref name="target"/>（不动实例身份）。
@@ -63,8 +63,8 @@ public sealed class WorldSpec
 		else if (target.Climate == null) problems?.Add("目标世界定义的 Climate 段为 null ⇒ 跳过（不变量破坏）。");
 		else Climate.CopyTo(target.Climate);
 
-		if (Evolution == null) problems?.Add("世界定义缺 Evolution 段 ⇒ 该段保持目标现值（不覆盖）。");
-		else if (target.Evolution == null) problems?.Add("目标世界定义的 Evolution 段为 null ⇒ 跳过（不变量破坏）。");
-		else Evolution.CopyTo(target.Evolution);
+		if (OceanFloor == null) problems?.Add("世界定义缺 OceanFloor 段 ⇒ 该段保持目标现值（不覆盖）。");
+		else if (target.OceanFloor == null) problems?.Add("目标世界定义的 OceanFloor 段为 null ⇒ 跳过（不变量破坏）。");
+		else OceanFloor.CopyTo(target.OceanFloor);
 	}
 }

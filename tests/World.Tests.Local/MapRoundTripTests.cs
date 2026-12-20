@@ -15,14 +15,13 @@ internal static class MapRoundTripTests
 {
 	public static void GeneratedWorldRoundTripsThroughSnapshot()
 	{
-		var sim = new WorldGenSimulation(1, PlanetGeometry.ProductionRadius);
-		LegacyWorldGeneration.RunStatic(sim, new WorldSpec());
+		var sim = MapSamples.Generate(1, new WorldSpec());
 		WorldFacts facts = sim.Facts;
 		GeographySnapshot snapshot = Capture(facts);
 		Program.True(!snapshot.Manifest.HasProjectedSurface, "A static world must not claim a projected surface.");
 		ImportedWorldFactsSource imported = ImportedWorldFactsFactory.Build(snapshot);
-		Program.True(imported.Facts.Evolution == null, "Import must not synthesize an evolution frame.");
-		Program.True(imported.Facts.SourceTimeMa == null, "A static map must not claim an evolution time.");
+		Program.True(imported.Facts.SourceTimeMa == null, "静态地图导入后不应产生地质时间");
+		Program.True(imported.Facts.Surface.Projected == null, "静态地图导入后不应合成地壳投影");
 		Compare(facts, imported.Facts, snapshot.Manifest.CellCount);
 	}
 
@@ -31,16 +30,9 @@ internal static class MapRoundTripTests
 		var world = StaticWorldGenerator.Generate(new World.H3Grid.Ball(2, PlanetGeometry.ProductionRadius),
 			new WorldSpec { Layout = ContinentLayout.Earthlike, Seed = 42 });
 		CheckPackage(world.Facts);
-		var sim = new WorldGenSimulation(1, PlanetGeometry.ProductionRadius);
-		var spec = new WorldSpec { Seed = 42 };
-		var job = World.Application.World.SculptingInitialization.Prepare(sim, spec, default);
-		var initial = job.State.Facts;
-		Program.True(initial.SculptingRoundIndex == 0 && initial.Lakes.LakeCount == 0
-			&& initial.Rivers.MonthlyDischargeM3s.Length == 0, "第 0 轮没有历史蓄水和流量");
-		CheckPackage(initial);
-		WorldFacts facts = job.Sculpting.PrepareNext(default).Presentation.Facts;
-		Program.True(facts.Rivers.MonthlyDischargeM3s.Length == 12, "生产地图发布十二个月的流量");
-		CheckPackage(facts);
+		var regional = MapSamples.Generate(1, new WorldSpec { Seed = 42 });
+		Program.True(regional.Facts.Rivers.MonthlyDischargeM3s.Length == 12, "生产地图发布十二个月的流量");
+		CheckPackage(regional.Facts);
 	}
 
 	static void CheckPackage(WorldFacts facts)
@@ -74,8 +66,7 @@ internal static class MapRoundTripTests
 
 	public static void ParallelReadReportsBlockProgress()
 	{
-		var sim = new WorldGenSimulation(1, PlanetGeometry.ProductionRadius);
-		LegacyWorldGeneration.RunStatic(sim, new WorldSpec());
+		var sim = MapSamples.Generate(1, new WorldSpec());
 		string directory = Path.Combine(Environment.CurrentDirectory, ".tmp-map-parallel-" + Guid.NewGuid().ToString("N"));
 		Directory.CreateDirectory(directory);
 		string path = Path.Combine(directory, "parallel.wmap");
@@ -105,8 +96,7 @@ internal static class MapRoundTripTests
 
 	public static void BrowseJobSignalsCompletionAndBuildsFacts()
 	{
-		var sim = new WorldGenSimulation(1, PlanetGeometry.ProductionRadius);
-		LegacyWorldGeneration.RunStatic(sim, new WorldSpec());
+		var sim = MapSamples.Generate(1, new WorldSpec());
 		string directory = Path.Combine(Environment.CurrentDirectory, ".tmp-map-job-" + Guid.NewGuid().ToString("N"));
 		Directory.CreateDirectory(directory);
 		string path = Path.Combine(directory, "job.wmap");

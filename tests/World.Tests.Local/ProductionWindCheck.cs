@@ -44,11 +44,10 @@ static class ProductionWindCheck
 			var spec = GenerationConfigMapper.CreateWorldSpec(config, defaults);
 			Console.WriteLine($"Generating res{sample.Res} {sample.Layout} seed {sample.Seed}...");
 			var watch = Stopwatch.StartNew();
-			var simulation = new WorldGenSimulation(sample.Res, 2f);
-			LegacyWorldGeneration.RunStatic(simulation, spec);
+			var simulation = MapSamples.Generate(sample.Res, spec);
 			double elapsed = watch.Elapsed.TotalMilliseconds;
 			var facts = simulation.Facts;
-			var grid = ClimateGrid.From(simulation.Ball, simulation.Terrain, facts.SeaLevelM);
+			var grid = ClimateGrid.From(simulation.Facts.Ball, MapSamples.ReadTerrain(simulation.Facts), facts.SeaLevelM);
 			var legacy = LegacyWindSolver.Create(grid, spec.Climate);
 			var gradient = new Vector3[grid.Count];
 			var surface = new Vector3[grid.Count];
@@ -127,8 +126,7 @@ static class ProductionWindCheck
 				$"{string.Join("/", delta.Select(value => Math.Sqrt(value / (grid.Count * months)).ToString("F3")))}; " +
 				$"peak equatorial P95 {string.Join("/", peakEq.Select(value => value.ToString("F2")))} m/s; " +
 				$"res4 wrong-sign band-months {wrongZonalSigns}; rain {facts.PrecipitationMm.Average():F1} mm; " +
-				$"ocean turns >90° in {oceanReversal:P1} of cells with currents in both runs; " +
-				$"ocean residual {simulation.Climate.OceanCurrents.Residual:E2}.");
+				$"ocean turns >90° in {oceanReversal:P1} of cells with currents in both runs.");
 		}
 		return 0;
 	}

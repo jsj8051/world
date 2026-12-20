@@ -36,7 +36,7 @@ internal static class LandscapeMetrics
 	{
 		var ball = facts.Ball;
 		var area = ball.ExactCellAreasKm2.ToArray();
-		var regions = new TerrainRegions(ball, area);
+		var regions = new TerrainRegions(ball);
 		var land = facts.FinalLand;
 		var height = facts.HeightM;
 		var ranges = new bool[land.Length];

@@ -8,6 +8,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using World.Data;
+using World.Application.Loading;
 using World.Data.Maps;
 using World.Data.Work;
 using World.Logic;
@@ -79,40 +80,28 @@ internal static class WorldGenerationRegression
 	static void Generate(WorldSpec spec, int resolution, RunResult run)
 	{
 		var watch = Stopwatch.StartNew();
-		run.Stage = "grid";
-		var simulation = new WorldGenSimulation(resolution, 2f);
-		run.StageMilliseconds.Add("grid", watch.Elapsed.TotalMilliseconds);
-		var stageWatch = Stopwatch.StartNew();
-		var stageStarts = new Dictionary<string, long>(StringComparer.Ordinal);
-		run.Stage = "plate";
-		simulation.Signal += signal =>
+		var job = new WorldGenerationJob();
+		long stageStart = Stopwatch.GetTimestamp();
+		job.Signal += signal =>
 		{
-			if (signal.Kind == WorkSignalKind.StageStarted)
-			{
-				run.Stage = signal.StageId;
-				stageStarts[signal.StageId] = Stopwatch.GetTimestamp();
-				return;
-			}
-			if (signal.Kind != WorkSignalKind.UnitCompleted || signal.Done != signal.Total) return;
-			if (stageStarts.TryGetValue(signal.StageId, out long timestamp))
-				run.StageMilliseconds[signal.StageId] = (Stopwatch.GetTimestamp() - timestamp) * 1000d / Stopwatch.Frequency;
-			stageWatch.Restart();
-			run.Stage = signal.StageId == "plate" ? "terrain" : signal.StageId;
+			if (signal.Kind is not (WorkSignalKind.StageStarted or WorkSignalKind.JobCompleted)) return;
+			if (run.Stage != null) run.StageMilliseconds[run.Stage] = Stopwatch.GetElapsedTime(stageStart).TotalMilliseconds;
+			run.Stage = signal.StageId;
+			stageStart = Stopwatch.GetTimestamp();
 		};
-		// Each repeat owns a new grid and simulation; cached stage state cannot hide drift.
 		var input = new WorldSpec();
 		spec.CopyTo(input);
-		LegacyWorldGeneration.RunStatic(simulation, input);
+		var facts = job.Run(input, new WorldGenerationOptions(resolution), default).Source.Facts;
 		run.BuildMilliseconds = watch.Elapsed.TotalMilliseconds;
 		run.Stage = "snapshot-validation";
-		var snapshot = GeographySnapshotCapture.Capture(simulation.Facts, Guid.Parse("00000000-0000-0000-0000-000000000001"), "Regression", "",
+		var snapshot = GeographySnapshotCapture.Capture(facts, Guid.Parse("00000000-0000-0000-0000-000000000001"), "Regression", "",
 			DateTimeOffset.UnixEpoch, "world-regression-v1");
 		run.Stage = "metrics";
-		run.Metrics = Measure(simulation.Facts);
+		run.Metrics = Measure(facts);
 		ValidateMetrics(run.Metrics);
 		if (spec.Layout != ContinentLayout.Archipelago)
 			Require(run.Metrics["riverCells"] > 0, "hydrology: continental samples must contain rivers");
-		ValidateAnnualClimate(simulation.Facts);
+		ValidateAnnualClimate(facts);
 		run.Stage = "fingerprints";
 		run.Hashes = new Dictionary<string, string>
 		{

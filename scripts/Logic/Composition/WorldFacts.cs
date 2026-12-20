@@ -8,7 +8,7 @@ using World.H3Grid;
 namespace World.Logic;
 
 /// <summary>
-/// 一次完整世界生成、雕刻或导入发布的只读快照，供展示、查询和导出。
+/// 一次完整地图生成或导入发布的只读快照，供展示、查询和导出。
 /// 装配时检查所需事实存在，逐格数组与 <c>Ball.CellIds</c> 对齐。
 /// </summary>
 /// <example><code>
@@ -27,20 +27,11 @@ public sealed class WorldFacts
 	/// <summary>板块表（欧拉矢量 / 密度）。</summary>
 	public Plate[] Plates { get; }
 
-	/// <summary>与地形同时发布的板块运动。静态世界用 <see cref="Plate.Omega"/> 读取方向。</summary>
-	public IReadOnlyList<PlateMotion> PlateMotions => Evolution?.Motions;
-
-	/// <summary>与世界地表一起发布的地质帧。静态世界与导入地图为空。</summary>
-	public EvolutionFrame Evolution { get; }
-
 	/// <summary>显示所需的最终表层事实：生成与导入共用同一取数口。</summary>
 	internal SurfaceFacts Surface { get; }
 
-	/// <summary>结果时刻（Ma）：生成时来自演化钟，导入时来自地图清单；静态为 null。</summary>
+	/// <summary>旧地图记录的地质时间（Ma），新生成的地图为空。</summary>
 	public double? SourceTimeMa { get; }
-
-	/// <summary>当前快照的雕刻轮号。初始雕刻世界为第 0 轮。</summary>
-	public long? SculptingRoundIndex { get; }
 
 	/// <summary>逐格生物群系。海洋与湖面格为空。</summary>
 	public IReadOnlyList<BiomeType?> BiomeByCell { get; }
@@ -145,20 +136,18 @@ public sealed class WorldFacts
 	/// <summary>世界事实的 nearest / distance 查询基础设施。</summary>
 	public FinalSpatialIndex SpatialIndex { get; }
 
-	// 完整生成、雕刻提交候选、导入工厂共用的快照入口。
+	// 静态生成和导入工厂共用的快照入口。
 	// 导入时从快照装配基础事实，生物群系从已保存的气候与水文派生。
 	internal WorldFacts(Ball ball, PlatePipeline plate, TerrainPipeline terrain, ClimatePipeline climate,
-		HydrologyPipeline hydrology, IndexPipeline index, EvolutionFrame evolution, float seaLevelM,
-		GeographySnapshot imported = null, BiomeType?[] biomeByCell = null, long? sculptingRoundIndex = null)
+		HydrologyPipeline hydrology, IndexPipeline index, float seaLevelM,
+		GeographySnapshot imported = null, BiomeType?[] biomeByCell = null)
 	{
 		Ball = ball ?? throw new ArgumentNullException(nameof(ball));
 		SeaLevelM = seaLevelM;
-		SculptingRoundIndex = sculptingRoundIndex;
 		int n = Ball.CellIds.Length;
 
 		PlateOfCell = Aligned(plate.PlateOfCell, n, nameof(PlateOfCell));
 		Plates = Present(plate.Plates, nameof(Plates));
-		Evolution = evolution;
 		Crust = Present(plate.Crust, "壳型场");
 		if (Crust.Type.Length != n)
 			throw new InvalidOperationException($"世界事实 壳型场 格数 {Crust.Type.Length} ≠ {n}");
@@ -219,11 +208,11 @@ public sealed class WorldFacts
 
 		SpatialIndex = Present(index.Index, "空间索引");
 
-		if (imported != null && (imported.Manifest.CellCount != n || evolution != null))
+		if (imported != null && imported.Manifest.CellCount != n)
 			throw new InvalidOperationException("导入地图与世界网格不一致");
 		Surface = imported != null
 			? SurfaceFacts.FromSnapshot(imported)
-			: SurfaceFacts.FromEvolution(Ball, Crust, Plates, Evolution, BoundaryFields, PlateBoundaries);
+			: SurfaceFacts.FromGenerated(Crust, Plates, BoundaryFields, PlateBoundaries);
 		SourceTimeMa = Surface.SourceTimeMa;
 		if (Surface.SurfaceCrustType.Length != n || Surface.MotionOmega.Length != Plates.Length)
 			throw new InvalidOperationException(

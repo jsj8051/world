@@ -8,7 +8,7 @@ using World.Render;
 namespace World.Tests;
 
 /// <summary>
-/// 全链冒烟：用真实 H3 网格跑一次 <see cref="WorldGenSimulation"/>，打印气候链读数与耗时。
+/// 全链冒烟：用真实 H3 网格跑一次 <see cref="StaticWorldGenerator"/>，打印气候链读数与耗时。
 /// 不进默认测试表（依赖 H3 原生库）；手动跑：
 /// <code>dotnet run --project tests/World.Tests.Local -- --world 3</code>
 /// </summary>
@@ -18,14 +18,15 @@ static class WorldSmoke
 	{
 		var spec = new WorldSpec();
 		if (oceanIterations > 0) spec.Climate.OceanIterations = oceanIterations;
-		var sim = new WorldGenSimulation(res, 1f);
 		var sw = Stopwatch.StartNew();
-		LegacyWorldGeneration.RunStatic(sim, spec);
+		var sim = MapSamples.Generate(res, spec);
 		sw.Stop();
 
-		// 单独再跑一遍气候阶段（球壳与地形产物不变，读数与全链内那次同输入）⇒ 气候耗时。
+		// 以成图地表对照默认气候参数的计算耗时。
+		var terrain = MapSamples.ReadTerrain(sim.Facts);
+		var climate = new ClimatePipeline();
 		var climateWatch = Stopwatch.StartNew();
-		sim.Climate.Run(sim.Ball, sim.Terrain, spec.Terrain.SeaLevelM, spec.Climate, spec.Seed);
+		climate.Run(sim.Facts.Ball, terrain, spec.Terrain.SeaLevelM, spec.Climate, spec.Seed);
 		climateWatch.Stop();
 
 		var facts = sim.Facts;
@@ -58,7 +59,7 @@ static class WorldSmoke
 				+ 3.0 * facts.Wind.Surface.Annual[i].Y + 7.0 * facts.Wind.Surface.Annual[i].Z);
 		Console.WriteLine($"wind hash={windHash:R}");
 		Console.WriteLine($"ocean flowing={flowing} / {n}");
-		Console.WriteLine($"ocean psi iters={sim.Climate.OceanCurrents.IterationsUsed} residual={sim.Climate.OceanCurrents.Residual:E2}");
+		Console.WriteLine($"ocean psi iters={climate.OceanCurrents.IterationsUsed} residual={climate.OceanCurrents.Residual:E2}");
 
 		int riverCells = 0;
 		foreach (int kind in facts.RiverTopology.NodeKind) if (kind >= 0) riverCells++;
@@ -81,7 +82,7 @@ static class WorldSmoke
 
 	/// <summary>把逐格读数按 `CSV ` 前缀打到 stdout（lat, lon, 年均温, 1月温, 7月温, 陆格, 年降水）。
 	/// DSH 沙箱下子进程可能不能写文件，所以由外部（shell）接管落盘。</summary>
-	static void PrintCsv(WorldGenSimulation sim)
+	static void PrintCsv(IWorldFactsSource sim)
 	{
 		var facts = sim.Facts;
 		Console.WriteLine("CSV lat,lon,t_ann,t_jan,t_jul,land,precip,cx,cy,cz,warmth,strength,wsurf,p_jan,p_jul,parent,w_jun");
@@ -118,7 +119,7 @@ static class WorldSmoke
 	}
 
 	/// <summary>按 |纬度| 分箱的平均读数（海格 / 陆格分开）：查纬度圈上的跳变用。</summary>
-	static void PrintLatitudeProfile(WorldGenSimulation sim)
+	static void PrintLatitudeProfile(IWorldFactsSource sim)
 	{
 		var facts = sim.Facts;
 		const int Bin = 5;
@@ -146,7 +147,7 @@ static class WorldSmoke
 	}
 
 	/// <summary>气压读数（季风重建的标定锚点）：20–60°N 海陆均值、极值位置、Δp 符号反转格数。</summary>
-	static void PrintPressure(WorldGenSimulation sim)
+	static void PrintPressure(IWorldFactsSource sim)
 	{
 		var facts = sim.Facts;
 		int n = facts.PressureAnnualHpa.Length;
@@ -237,7 +238,7 @@ static class WorldSmoke
 	}
 
 	/// <summary>纬向风按 10° 带平均（东正）：风带符号从气压梯度里出来没有，一眼能看。</summary>
-	static void PrintWind(WorldGenSimulation sim)
+	static void PrintWind(IWorldFactsSource sim)
 	{
 		var facts = sim.Facts;
 		Console.WriteLine("wind u (east+) by 10° band: Jan / Jul / annual");
@@ -345,7 +346,7 @@ static class WorldSmoke
 	}
 
 	/// <summary>地图变体轴：风场模式的三档都能取色（数据路径通，不只编译通过）。</summary>
-	static void CheckWindModeVariants(WorldGenSimulation sim)
+	static void CheckWindModeVariants(IWorldFactsSource sim)
 	{
 		var mode = new WindMode(sim);
 		mode.SetParameter(6);   // 7 月
@@ -362,7 +363,7 @@ static class WorldSmoke
 	}
 
 	/// <summary>风速在 res2 父格边界的粗糙度（跨边界 / 父格内）。1 附近 = 梯度连续。</summary>
-	static void CheckParentSpeedRoughness(WorldGenSimulation sim)
+	static void CheckParentSpeedRoughness(IWorldFactsSource sim)
 	{
 		var facts = sim.Facts;
 		var ball = facts.Ball;
@@ -401,8 +402,7 @@ static class WorldSmoke
 	/// <summary>生成一次世界并导出「地壳」地图（判读构造通道用）；不写默认测试表。</summary>
 	public static void ExportCrust(int res)
 	{
-		var sim = new WorldGenSimulation(res, 1f);
-		LegacyWorldGeneration.RunStatic(sim, new WorldSpec());
+		var sim = MapSamples.Generate(res, new WorldSpec());
 		var mode = new CrustMode(sim);
 		mode.BeginBake();
 
@@ -434,13 +434,12 @@ static class WorldSmoke
 	/// <summary>导出地形图（验证地形是否跟着构造通道走）。</summary>
 	public static void ExportTerrainMap(int res)
 	{
-		var sim = new WorldGenSimulation(res, 1f);
-		LegacyWorldGeneration.RunStatic(sim, new WorldSpec());
+		var sim = MapSamples.Generate(res, new WorldSpec());
 		int width = res >= 4 ? 4096 : 2048;
 		Console.WriteLine($"terrain ppm={WritePpm(sim, new TerrainMode(sim), width, width / 2, $"terrain_res{res}.ppm")}");
 	}
 
-	static string WritePpm(WorldGenSimulation sim, MapMode mode, int width, int height, string name)
+	static string WritePpm(IWorldFactsSource sim, MapMode mode, int width, int height, string name)
 	{
 		mode.BeginBake();
 		byte[] rgba = MapExporter.RenderPixels(sim, mode, width, height);
@@ -463,13 +462,13 @@ static class WorldSmoke
 	}
 
 	/// <summary>构造影响场一致性：每个来源格自身可达，来源编号指回同通道来源，距离有限且非负。</summary>
-	static void CheckTectonicInfluence(WorldGenSimulation sim)
+	static void CheckTectonicInfluence(IWorldFactsSource sim)
 	{
 		const double capKm = 3000.0;
-		TectonicInfluenceSet set = TectonicInfluenceOps.Build(sim.Ball, sim.Plate.Boundaries,
-			sim.Plate.Plates, sim.Plate.Crust, sim.Plate.PlateOfCell,
-			sim.Plate.Boundary.EdgeMotion, capKm);
-		int n = sim.Ball.CellDirs.Length;
+		TectonicInfluenceSet set = TectonicInfluenceOps.Build(sim.Facts.Ball, sim.Facts.PlateBoundaries,
+			sim.Facts.Plates, sim.Facts.Crust, sim.Facts.PlateOfCell,
+			sim.Facts.BoundaryFields.EdgeMotion, capKm);
+		int n = sim.Facts.Ball.CellDirs.Length;
 		int sourceCount = 0;
 		var channels = 0;
 		foreach (TectonicChannel channel in Enum.GetValues<TectonicChannel>())

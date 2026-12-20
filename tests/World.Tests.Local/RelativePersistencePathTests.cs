@@ -36,8 +36,7 @@ internal static class RelativePersistencePathTests
 		string secondRoot = Path.Combine(temporary, "second");
 		try
 		{
-			var sim = new WorldGenSimulation(1, PlanetGeometry.ProductionRadius);
-			LegacyWorldGeneration.RunStatic(sim, new WorldSpec());
+			var sim = MapSamples.Generate(1, new WorldSpec());
 			var snapshot = GeographySnapshotCapture.Capture(sim.Facts, Guid.NewGuid(), "relative", "", DateTimeOffset.UtcNow, "tests");
 			const string relative = "userdata/saves/portable.wmap";
 			var storage = new MapPackageFileStorage();

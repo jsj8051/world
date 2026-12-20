@@ -7,7 +7,7 @@ using World.Utils;
 
 namespace World.Logic;
 
-/// <summary>雕刻轮内采样一个代表水文年。天空初始水量按季节分配，陆地与地下水库存按月连续结算。</summary>
+/// <summary>为地图结算一个代表水文年。天空初始水量按季节分配，陆地与地下水库存按月连续结算。</summary>
 internal sealed class PlanetWaterCycle
 {
 	const double MinimumSkyCapacityMm = 2;

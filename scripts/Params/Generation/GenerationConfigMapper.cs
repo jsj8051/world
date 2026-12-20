@@ -12,7 +12,7 @@ public static class GenerationConfigMapper
 		ArgumentNullException.ThrowIfNull(config);
 		ArgumentNullException.ThrowIfNull(defaults);
 		config.Validate();
-		if (defaults.Plate == null || defaults.Terrain == null || defaults.Climate == null || defaults.Evolution == null)
+		if (defaults.Plate == null || defaults.Terrain == null || defaults.Climate == null || defaults.OceanFloor == null)
 			throw new ArgumentException("默认世界参数必须包含全部配置段。", nameof(defaults));
 		var result = new WorldSpec();
 		defaults.CopyTo(result);

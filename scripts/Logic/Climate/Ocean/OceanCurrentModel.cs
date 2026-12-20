@@ -109,8 +109,7 @@ public sealed class OceanCurrentModel
 	/// <param name="oceanTempC">海洋温度场（热成风项；null = 只用风应力）。</param>
 	/// <param name="initialPsi">上一次求解的 ψ（热启动：第二遍只改右端项；null = 从零起）。</param>
 	/// <param name="iterationCap">SOR 迭代上限（0 = 按 <see cref="ClimateSpec.OceanIterations"/> × √格数 推，封顶 600）。
-	/// 显式给值时以它为准（基准解 40 遍、存档场 100 遍）；这是同一雕刻轮内的数值求解遍数，
-	/// 不是时间步长，也不是雕刻轮次。</param>
+	/// 显式给值时以它为准（基准解 40 遍、存档场 100 遍），代表数值求解迭代次数。</param>
 	public void Compute(ClimateGrid grid, ClimateSpec spec, Vector3[] wind, float[] oceanTempC,
 		float[] initialPsi = null, int iterationCap = 0)
 		=> Compute(grid, spec, wind, oceanTempC, initialPsi, iterationCap, null, CancellationToken.None);
@@ -172,7 +171,7 @@ public sealed class OceanCurrentModel
 		int targetIterations = iterationCap > 0
 			? iterationCap
 			: (int)(spec.OceanIterations * MathF.Sqrt(n / 10242f));
-		// 显式给值时尊重调用方的雕刻预算；自动档才用 OceanIterations 作下限。
+		// 显式给值时尊重调用方的迭代预算；自动档才用 OceanIterations 作下限。
 		targetIterations = Math.Clamp(targetIterations, iterationCap > 0 ? 1 : spec.OceanIterations, 600);
 
 		float omega = spec.OceanSorOmega;

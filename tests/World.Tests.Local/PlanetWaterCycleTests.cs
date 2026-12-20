@@ -188,44 +188,48 @@ internal static class PlanetWaterCycleTests
 		Program.Near(stored[bottom] + ocean, 1.5 * capacity, 1e-8, "退水阶段的水量仍然守恒");
 	}
 
-	internal static void CompleteRoundsConservePlanetInventory()
+	internal static void WaterYearsConservePlanetInventory()
 	{
-		var sim = new WorldGenSimulation(1, 2);
+		var ball = new Ball(1, PlanetGeometry.ProductionRadius);
 		var spec = new WorldSpec { Seed = 42 };
-		var (plate, terrain) = sim.PrepareInitialSurface(spec, default);
-		var generation = new WorldSculptingGeneration(sim.Ball, plate, terrain, spec);
+		var terrain = StaticTerrainGenerator.Generate(ball, spec).Terrain;
+		float sea = spec.Terrain.SeaLevelM;
+		var forcing = new ClimatePipeline();
+		forcing.Run(ball, terrain, sea, spec.Climate, spec.Seed);
+		var cycle = new PlanetWaterCycle(ball);
+		var routing = new HydrologyRoutingPlan(ball, terrain.HeightM, sea, useFill: false);
+		PlanetWaterState previous = null;
 		double total = 0;
-		for (int round = 1; round <= 20; round++)
+		for (int year = 1; year <= 20; year++)
 		{
-			var next = generation.PrepareNext(default);
-			var forcing = next.Round.Data.Read<ClimateSculptingModule.Result>(ClimateSculptingModule.ModuleId).Value;
-			var climate = next.Round.Data.Read<WaterCycleSculptingModule.Result>(WaterCycleSculptingModule.ModuleId).Climate;
+			var result = cycle.Settle(previous, terrain.HeightM, sea, forcing.Temperature.MonthlyC,
+				forcing.Wind.Low, forcing.Precipitation.MonthlyMm, default, routing);
+			var climate = forcing.WithPrecipitation(result.PrecipitationMm);
 			Program.True(!ReferenceEquals(forcing.Precipitation, climate.Precipitation)
-				&& next.Presentation.Facts.PrecipitationMm.SequenceEqual(climate.Precipitation.AnnualMm),
+				&& climate.Precipitation.MonthlyMm.Zip(result.PrecipitationMm).All(pair => pair.First.SequenceEqual(pair.Second)),
 				"世界发布实际降水，气候倾向与结算快照独立");
 			Program.True(forcing.Precipitation.AnnualMm.Select((value, i) =>
 				Math.Abs(value - forcing.Precipitation.MonthlyMm.Sum(m => m[i]))).Max() < .01,
 				"水循环不会破坏来源气候的年降水统计");
-			var result = next.Round.Data.Read<WaterCycleSculptingModule.Result>(WaterCycleSculptingModule.ModuleId).Water;
-			if (round == 1) total = result.State.TotalKm3;
+			if (year == 1) total = result.State.TotalKm3;
 			Program.True(result.State.SkyKm3.Select((volume, cell) =>
-				volume * 1e6 / SpatialScale.ExactCellAreaKm2(sim.Ball.CellIds[cell])).Max() <= 80.001,
-				"天空超过近似容量的水必须凝结，不能跨轮无限积攒");
-			Program.Near(result.State.TotalKm3 / total, 1, 1e-11, "每轮海洋、陆地、天空的总水量保持一致");
-			if (round > 1)
+				volume * 1e6 / SpatialScale.ExactCellAreaKm2(ball.CellIds[cell])).Max() <= 80.001,
+				"天空超过近似容量的水必须凝结，不能跨年无限积攒");
+			Program.Near(result.State.TotalKm3 / total, 1, 1e-11, "每年海洋、陆地、天空的总水量保持一致");
+			if (year > 1)
 			{
-				double oldSky = next.Round.Source.ModuleStates.Find<PlanetWaterState>().SkyKm3.Sum();
+				double oldSky = previous.SkyKm3.Sum();
 				Program.Near((oldSky + result.EvaporatedKm3 - result.PrecipitatedKm3)
 					- result.State.SkyKm3.Sum(), 0, 1e-7, "天空库存变化与蒸发降雨相符");
 			}
-			var hydro = next.Round.Data.Read<HydrologySculptingModule.Result>(HydrologySculptingModule.ModuleId).Value;
-			var retained = next.Round.Candidate.ModuleStates.Find<PlanetWaterState>();
-			Program.Near(hydro.Lakes.VolumeKm3.Sum(), retained.StandingKm3.Sum(), 1e-8, "湖泊投影侵蚀沉积后实际留存的水");
-			Program.Near(retained.TotalKm3 / total, 1, 1e-11, "侵蚀后的存水转移保持星球库存守恒");
+			var hydro = new HydrologyPipeline();
+			hydro.Run(ball, terrain, sea, new HydrologyWaterInput(result.RunoffMm,
+				result.State.StandingKm3.ToArray(), result.MonthlyDischargeM3s), routing);
+			Program.Near(hydro.Lakes.VolumeKm3.Sum(), result.State.StandingKm3.Sum(), 1e-8, "湖泊水量与年末蓄水一致");
 			Program.True(climate.Precipitation.AnnualMm.Select((rain, i) =>
 				Math.Abs(rain - climate.Precipitation.MonthlyMm.Sum(m => m[i]))).Max() < .01,
 				"守恒降水仍保持年量等于季节样本之和");
-			generation.Commit(next);
+			previous = result.State;
 		}
 	}
 }

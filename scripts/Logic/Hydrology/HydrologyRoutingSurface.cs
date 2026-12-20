@@ -15,7 +15,7 @@ public sealed class HydrologyRoutingSurface
 {
 	/// <summary>生产默认启用 priority-flood 填洼（反事实验收：res3/res4 达阈值面积比 13.8× → 2.43×，
 	/// LakeState 湖数 / 面积 / 体积不变：3,671 / 1,333 万 km² / 91,662 km³）。
-	/// <para>演化使用此默认值。静态地表已在生成时疏通浅洼，显式传 <c>useFill: false</c> 保留内流终点。</para></summary>
+	/// <para>静态地表已在生成时疏通浅洼，显式传 <c>useFill: false</c> 保留内流终点。</para></summary>
 	public static bool DefaultUseDepressionFill { get; set; } = true;
 
 	/// <summary>本次实际是否启用填洼（记录事实，便于诊断与 A/B）。</summary>

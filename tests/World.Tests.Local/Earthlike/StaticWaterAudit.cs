@@ -30,7 +30,7 @@ internal static class StaticWaterAudit
 			var original = terrain.HeightM;
 			if (style == StaticTerrainStyle.Regional)
 			{
-				var initial = TerrainManager.BuildInitialHeight(ball, spec, plate.Crust, plate.LandBaseDropM);
+				var initial = TerrainManager.BuildBaseSurface(ball, spec, plate.Crust, plate.LandBaseDropM).HeightM;
 				LandscapeMetrics.CheckShelf(facts, initial);
 			}
 			var drained = BasinDrainage.Shape(ball, original, facts.SeaLevelM);

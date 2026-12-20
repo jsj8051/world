@@ -46,7 +46,7 @@ static class MonsoonWindAudit
 		CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 		string output = Path.GetFullPath("tests/World.Tests.Local/bin/monsoon");
 		Directory.CreateDirectory(output);
-		Console.WriteLine("[MONSOON] H3 res4, production sculpting round 1, default Earth rotation, no parameter changes.");
+		Console.WriteLine("[MONSOON] H3 res4, production static generation, default Earth rotation, no parameter changes.");
 		Console.WriteLine("[MONSOON] Coastal vectors = adjacent sea/land mean projected onto edge midpoint tangent plane.");
 		Console.WriteLine("[MONSOON] Eligible coast: 5-50 degrees N/S. DJF/JJA vector means, seasons follow hemisphere.");
 		Console.WriteLine("[MONSOON] Strict: both speeds >=0.05, turn >=120 deg, winter inward <-0.02, summer inward >0.02. Speeds are 0-1 proxies, NOT m/s.");
@@ -57,7 +57,7 @@ static class MonsoonWindAudit
 		string report = Path.Combine(output, "report.json");
 		File.WriteAllText(report, JsonSerializer.Serialize(new
 		{
-			SchemaVersion = 1, Resolution = 4, SculptingRound = 1, RotationSpeed = 1,
+			SchemaVersion = 1, Resolution = 4, RotationSpeed = 1,
 			SeasonalSpeedThreshold = MonsoonWindMetrics.MinimumSeasonalSpeed,
 			CoastNormalThreshold = MonsoonWindMetrics.MinimumCoastNormalSpeed,
 			TurnThresholdDegrees = MonsoonWindMetrics.MinimumTurnDegrees,
@@ -74,14 +74,9 @@ static class MonsoonWindAudit
 	{
 		Console.WriteLine($"[MONSOON] Generating {layout} seed={seed}...");
 		var spec = new WorldSpec { Layout = layout, Seed = seed };
-		var simulation = new WorldGenSimulation(4, 2f);
-		var (plate, terrain) = simulation.PrepareInitialSurface(spec, CancellationToken.None);
-		var sculpting = new WorldSculptingGeneration(simulation.Ball, plate, terrain, spec);
-		var candidate = sculpting.PrepareNext(CancellationToken.None);
-		sculpting.Commit(candidate);
-		simulation.Publish(candidate.Presentation);
-		var grid = ClimateGrid.From(simulation.Ball, simulation.Terrain, simulation.Facts.SeaLevelM);
-		var coast = BuildCoasts(simulation.Ball, grid, simulation.Facts);
+		var simulation = MapSamples.Generate(4, spec);
+		var grid = ClimateGrid.From(simulation.Facts.Ball, MapSamples.ReadTerrain(simulation.Facts), simulation.Facts.SeaLevelM);
+		var coast = BuildCoasts(simulation.Facts.Ball, grid, simulation.Facts);
 		Program.True(coast.Length > 0, "真实样本必须有可测海岸");
 		var attribution = BuildAttribution(simulation.Facts, grid, spec.Climate, coast);
 		var observations = Observe(coast, attribution);

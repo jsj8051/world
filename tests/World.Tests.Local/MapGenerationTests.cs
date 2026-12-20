@@ -135,8 +135,8 @@ internal static class MapGenerationTests
 		Program.True(stages.SequenceEqual(new[] { "grid", "plate", "terrain", "climate", "hydrology", "index" })
 			&& work[^1].Kind == WorkSignalKind.JobCompleted, "生成进度应按实际工序发布");
 		var result = outcome.Result;
-		Program.True(ReferenceEquals(flow.Poll().Result, result) && result.Source is not WorldGenSimulation
-			&& result.Source.Facts is { SculptingRoundIndex: null, SourceTimeMa: null, Evolution: null,
+		Program.True(ReferenceEquals(flow.Poll().Result, result)
+			&& result.Source.Facts is { SourceTimeMa: null, Surface.Projected: null,
 				Rivers.MonthlyDischargeM3s.Length: 12 }, "一次性交付完整地图，无演化会话和轮次");
 		return result;
 	}

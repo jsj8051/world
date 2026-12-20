@@ -12,13 +12,13 @@ static partial class SeasonalCirculationExperiment
 	readonly record struct ThermalCase(string Name, bool OceanReference, float Gain);
 	readonly record struct ThermalWindMonth(Vector3[] Velocity, double[] CoastalSpeed);
 
-	static bool AuditThermalForcing(WorldGenSimulation simulation, ClimateGrid grid, ClimateGrid coarseGrid, WorldSpec worldSpec,
+	static bool AuditThermalForcing(IWorldFactsSource simulation, ClimateGrid grid, ClimateGrid coarseGrid, WorldSpec worldSpec,
 		CirculationOperator fine, CirculationOperator coarse, ConservativeFaceTransport transport,
 		InterpolationWeight[][] interpolation, int[] parent, double[] parentArea, double fluxScale, bool fullYear)
 	{
 		var facts = simulation.Facts;
 		var spec = worldSpec.Climate;
-		var coarseLayer = CoarseLayer.Parent(simulation.Ball, 2);
+		var coarseLayer = CoarseLayer.Parent(simulation.Facts.Ball, 2);
 		var insolation = MonthlyInsolation.BuildYear(facts.PressureMonthlyHpa.Length, spec.ObliquityDeg);
 		var noThermal = new ClimateSpec();
 		spec.CopyTo(noThermal);
