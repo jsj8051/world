@@ -11,7 +11,6 @@ using World.Params.Generation;
 
 namespace World.Application.Loading;
 
-/// <summary>一次世界生成轮询的结果种类。</summary>
 internal enum WorldGenerationState
 {
 	Running,
@@ -107,13 +106,7 @@ internal sealed class WorldGenerationFlow : IDisposable
 		var job = new WorldGenerationJob();
 		job.Signal += _progress.Enqueue;
 		CancellationToken token = _cancellation.Token;
-		_task = Task.Run(() =>
-		{
-			token.ThrowIfCancellationRequested();
-			WorldGenerationResult result = job.Run(_spec, _options, token);
-			token.ThrowIfCancellationRequested();
-			return result;
-		});
+		_task = Task.Run(() => job.Run(_spec, _options, token), token);
 	}
 
 	/// <summary>主线程轮询；终态之后重复调用返回同一结果。</summary>
@@ -146,6 +139,6 @@ internal sealed class WorldGenerationFlow : IDisposable
 	static LoadFailure ToFailure(Exception error)
 	{
 		Exception root = error is AggregateException aggregate ? aggregate.GetBaseException() : error;
-		return new LoadFailure("GenerationError", "生成世界", root.Message);
+		return new LoadFailure("GenerationError", "生成地理地图", root.Message);
 	}
 }

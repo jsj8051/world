@@ -27,15 +27,8 @@ static partial class SeasonalCirculationExperiment
 		var matchedOcean = new float[insolation.Length][];
 		double minRatio = double.PositiveInfinity, maxRatio = 0, controlError = 0;
 		var seaLevelTemperature = new float[grid.Count];
-		var annualSeaLevel = new float[grid.Count];
-		for (int i = 0; i < grid.Count; i++)
-		{
-			float annualSum = 0f;
-			foreach (var row in facts.TemperatureMonthlyC) annualSum += row[i];
-			annualSeaLevel[i] = annualSum / insolation.Length + ElevationCorrection(i);
-		}
-		var control = PressureFieldModel.Create(grid, spec, coarseLayer, annualSeaLevel);
-		var backgroundModel = PressureFieldModel.Create(grid, noThermal, coarseLayer, annualSeaLevel);
+		var control = PressureFieldModel.Create(grid, spec, coarseLayer);
+		var backgroundModel = PressureFieldModel.Create(grid, noThermal, coarseLayer);
 		var controlPressure = new float[grid.Count];
 		for (int month = 0; month < insolation.Length; month++)
 		{

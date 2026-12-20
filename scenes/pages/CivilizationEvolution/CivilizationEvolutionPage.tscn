@@ -1,20 +1,54 @@
-[gd_scene format=3 uid="uid://dbtgwv2uc6v4s"]
+[gd_scene load_steps=6 format=3]
 
-[ext_resource type="Theme" uid="uid://bql2gr5c53xj" path="res://themes/ui_app.tres" id="ui_theme"]
-[ext_resource type="PackedScene" path="res://scenes/render/WorldPresentation.tscn" id="world_presentation"]
+[ext_resource type="Script" path="res://scripts/UI/Pages/CivilizationEvolution/CivilizationEvolutionView.cs" id="1_root"]
+[ext_resource type="PackedScene" path="res://scenes/components/MapViewer.tscn" id="2_viewer"]
+[ext_resource type="PackedScene" path="res://scenes/components/AppMenu.tscn" id="3_menu"]
+[ext_resource type="PackedScene" path="res://scenes/components/EvolutionPanel.tscn" id="4_evolution"]
+[ext_resource type="Theme" path="res://themes/ui_app.tres" id="5_theme"]
 
-[node name="CivilizationEvolution" type="Node3D" unique_id=18308134]
+[node name="CivilizationEvolution" type="Node3D"]
+script = ExtResource("1_root")
+MapViewerPath = NodePath("MapViewer")
+AppMenuPath = NodePath("AppMenu")
+EvolutionPanelPath = NodePath("PageOverlay/EvolutionPanel")
+MessageLabelPath = NodePath("MessageLayer/Message")
 
-[node name="Presentation" parent="." unique_id=1197469083 instance=ExtResource("world_presentation")]
+[node name="MapViewer" parent="." instance=ExtResource("2_viewer")]
 
-[node name="Hud" type="CanvasLayer" parent="." unique_id=1426142918]
+[node name="PageOverlay" type="CanvasLayer" parent="."]
+layer = 2
+
+[node name="EvolutionPanel" parent="PageOverlay" instance=ExtResource("4_evolution")]
+visible = false
+
+[node name="AppMenu" parent="." instance=ExtResource("3_menu")]
+
+[node name="TopBar" type="CanvasLayer" parent="."]
 layer = 5
 
-[node name="Layout" type="Control" parent="Hud" unique_id=1552506312]
-layout_mode = 3
+[node name="Title" type="Label" parent="TopBar"]
+offset_left = 112.0
+offset_top = 14.0
+offset_right = 332.0
+offset_bottom = 44.0
+theme = ExtResource("5_theme")
+theme_override_colors/font_color = Color(0.984, 0.961, 0.878, 1)
+theme_override_font_sizes/font_size = 22
+text = "文明演化"
+
+[node name="MessageLayer" type="CanvasLayer" parent="."]
+layer = 6
+
+[node name="Message" type="Label" parent="MessageLayer"]
+visible = false
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 grow_horizontal = 2
 grow_vertical = 2
-theme = ExtResource("ui_theme")
+theme = ExtResource("5_theme")
+theme_override_colors/font_color = Color(0.984, 0.961, 0.878, 1)
+theme_override_font_sizes/font_size = 20
+horizontal_alignment = 1
+vertical_alignment = 1
+autowrap_mode = 2

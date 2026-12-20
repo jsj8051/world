@@ -8,7 +8,7 @@ namespace World.Logic;
 /// 河网：最终地形上的单流向汇流网络 + 河流掩码。
 /// 只依赖 ① 的世界事实（FinalLand 掩码 + 最终高度），不读 ⓪ 的板块划分 / 壳型，也不知道 ① 的噪声场与构造项。
 /// 流程：最终地形 → 单流向（严格降高、平局取格索引最小）→ 汇流累积 → 河流掩码；
-/// 有降水时按径流（mm）判河，无降水时退化为格数判据，两者在同 res 下等价。
+/// 生产按代表年平均流量判河，历史静态入口使用径流或集水格数判据。
 /// 海洋是最终出口：elev ≤ seaLevel 与 FinalLand 严格互补，没有第二套海陆判断。
 /// </summary>
 public sealed class RiverNetwork
@@ -37,6 +37,20 @@ public sealed class RiverNetwork
 	/// 开关关闭时与源高度逐点相同 ⇒ 既有行为零漂移。</summary>
 	public HydrologyRoutingSurface Routing { get; private set; } = new();
 
+	/// <summary>代表水文年各等长月份的断面平均流量。旧地图没有该列。</summary>
+	public float[][] MonthlyDischargeM3s { get; private set; } = Array.Empty<float[]>();
+	/// <summary>0 为代表年的平均值，1 起为各月平均值；历史存档缺测时返回 NaN。</summary>
+	public double DischargeM3s(int cell, int month = 0)
+	{
+		if (MonthlyDischargeM3s.Length == 0) return double.NaN;
+		if (month != 0) return MonthlyDischargeM3s[month - 1][cell];
+		double sum = 0;
+		foreach (float[] discharges in MonthlyDischargeM3s) sum += discharges[cell];
+		return sum / MonthlyDischargeM3s.Length;
+	}
+
+	// 世界概览图从年均 10 m³/s 开始纳入河段，同一河道在各月份共享拓扑。
+	internal const double MappedMeanDischargeM3s = 10;
 	/// <summary>河流判定阈值（拓扑量：汇流累积格数）。只在固定 res 下有意义：40 格在 res1
 	/// （每格 ≈ 607,110 km²）是大陆级流域，在 res4（每格 1,770 km²）= 70,800 km²。
 	/// 新代码请用 <c>riverThresholdAreaKm2</c>（km²）。</summary>
@@ -50,7 +64,7 @@ public sealed class RiverNetwork
 	/// 仅校验非空与逐格数组等长；−1 哨兵、阈值原值均保留。</summary>
 	internal static RiverNetwork FromSaved(int[] downstream, int[] flowAccum, double[] flowAccumKm2,
 		bool[] isRiver, int sinkCount, float[] runoffAccum, double[] runoffAccumKm3,
-		float runoffThreshold, double riverThresholdKm2, HydrologyRoutingSurface routing)
+		float runoffThreshold, double riverThresholdKm2, HydrologyRoutingSurface routing, float[][] monthlyDischargeM3s = null)
 	{
 		if (routing == null) throw new ArgumentNullException(nameof(routing));
 		int n = SavedCount(downstream, nameof(downstream));
@@ -69,6 +83,7 @@ public sealed class RiverNetwork
 			RunoffThreshold = runoffThreshold,
 			RiverThresholdKm2 = riverThresholdKm2,
 			Routing = routing,
+			MonthlyDischargeM3s = monthlyDischargeM3s ?? Array.Empty<float[]>(),
 		};
 	}
 
@@ -88,26 +103,45 @@ public sealed class RiverNetwork
 	/// 同 res 下两者完全等价（× 格面积是等价变换）；跨 res 才显出物理阈值尺度无关。</summary>
 	public void Generate(Ball ball, TerrainPipeline terrain, float seaLevelM,
 		int riverThresholdCells = RiverThresholdCells, float[] annualPrecipMm = null,
-		double? riverThresholdAreaKm2 = null, bool? useDepressionFill = null)
+		double? riverThresholdAreaKm2 = null, bool? useDepressionFill = null, float[][] monthlyDischargeM3s = null)
+		=> Generate(ball, terrain, seaLevelM, riverThresholdCells, annualPrecipMm,
+			riverThresholdAreaKm2, useDepressionFill, monthlyDischargeM3s, null);
+
+	internal void Generate(Ball ball, TerrainPipeline terrain, float seaLevelM, HydrologyRoutingPlan routingPlan,
+		float[] annualRunoffMm, float[][] monthlyDischargeM3s)
+		=> Generate(ball, terrain, seaLevelM, RiverThresholdCells, annualRunoffMm,
+			null, null, monthlyDischargeM3s, routingPlan);
+
+	void Generate(Ball ball, TerrainPipeline terrain, float seaLevelM, int riverThresholdCells,
+		float[] annualPrecipMm, double? riverThresholdAreaKm2, bool? useDepressionFill,
+		float[][] monthlyDischargeM3s, HydrologyRoutingPlan routingPlan)
 	{
 		if (ball == null) throw new ArgumentNullException(nameof(ball));
 		if (terrain == null) throw new ArgumentNullException(nameof(terrain));
 
-		// ── 水文路由表面 ──
+		// 水文路由表面
 		// 在派生表面上跑汇流而非最终高度：地形事实不动（地貌 / 渲染 / 原始洼地语义不受影响），
 		// 填洼只作用于路由；开关关闭 ⇒ RoutingHeightM 与源高度逐点相同 ⇒ 零漂移。
-		Routing = new HydrologyRoutingSurface();
-		Routing.Generate(ball, terrain.HeightM, seaLevelM, useDepressionFill);
-
 		var hydro = new H3Hydrology();
 		// 权重 = 逐格年降水；无降水输入时 WeightedAccum 退化为上游格数（同 FlowAccum），行为不漂移。
-		hydro.Generate(ball, Routing.RoutingHeightM, seaLevelM, annualPrecipMm);
+		if (routingPlan == null)
+		{
+			Routing = new HydrologyRoutingSurface();
+			Routing.Generate(ball, terrain.HeightM, seaLevelM, useDepressionFill);
+			hydro.Generate(ball, Routing.RoutingHeightM, seaLevelM, annualPrecipMm);
+		}
+		else
+		{
+			routingPlan.ValidateSource(ball, terrain.HeightM, seaLevelM);
+			Routing = routingPlan.Surface;
+			hydro.Generate(routingPlan.Flow, annualPrecipMm, routingPlan.UpstreamFirst);
+		}
 		Downstream = hydro.Downstream;
 		FlowAccum = hydro.FlowAccum;
 		RunoffAccum = hydro.WeightedAccum;
 		SinkCount = hydro.SinkCount;
 
-		// ── 阈值归一到物理口径 ──
+		// 阈值归一到物理口径
 		// 内部判据统一用 km²；同 res 下面积口径与格数口径逐格完全一致（等价变换），跨 res 才显示尺度差异。
 		double cellKm2 = SpatialScale.Of(ball).CellAreaKm2;
 		double thresholdKm2 = riverThresholdAreaKm2 ?? riverThresholdCells * cellKm2;
@@ -134,10 +168,16 @@ public sealed class RiverNetwork
 			RunoffAccumKm3[i] = RunoffAccum[i] * cellKm2 / 1e6;   // mm × km² → km³
 		}
 
+		MonthlyDischargeM3s = monthlyDischargeM3s ?? Array.Empty<float[]>();
 		IsRiver = new bool[n];
+		if (MonthlyDischargeM3s.Length > 0)
+		{
+			for (int i = 0; i < n; i++) IsRiver[i] = terrain.FinalLand[i] && DischargeM3s(i) >= MappedMeanDischargeM3s;
+			return;
+		}
 		for (int i = 0; i < n; i++)
 			IsRiver[i] = terrain.FinalLand[i] && (annualPrecipMm != null
-				? RunoffAccum[i] >= RunoffThreshold
+				? RunoffAccum[i] > 0 && RunoffAccum[i] >= RunoffThreshold
 				: FlowAccum[i] >= thresholdCellsEq);
 	}
 }

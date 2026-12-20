@@ -5,17 +5,16 @@ using World.Utils.H3;
 namespace World.H3Grid;
 
 // 空间尺度 / 单位层：res 只决定「一格多大」，不改变任何物理量的意义。
-// 参数先分三类、不得混用：A 拓扑（BFS 距离 / H3 hop / 邻居数 / 图深度 → cell / hop，与 res 强相关）；
+// 参数分三类、不得混用：A 拓扑（BFS 距离 / H3 hop / 邻居数 / 图深度 → cell / hop，与 res 强相关）；
 // B 几何（面积 / 距离 / 山脉宽度 / 河长 / 湖面 → km / km² / km³）；
 // C 物理（降水 / 蒸发 / 径流 / 水量 / 侵蚀 → mm / mm·a⁻¹ / km³）。
 //
-// 世界大小按地球半径定义：R = 6,371 km、288,122 格 → 总面积 5.10 亿 km²、每格 1,770 km²
-// （周长 ≈ 40,030 km）、单格等效边长 26.1 km、邻格中心距 46.5 km。
-// 落点是 `SphericalFbmNoise.WorldRadiusKm`：噪声波长、面积、距离都经它换算。
+// 世界大小按地球半径定义：R = 6,371 km、res4 288,122 格 → 总面积 5.10 亿 km²、每格 1,770 km²
+// （周长 ≈ 40,030 km）、单格等效边长 26.1 km、邻格中心距 46.5 km。落点是 `SphericalFbmNoise.WorldRadiusKm`。
 // 推论：任何噪声场最细的倍频层都要 ≥ 3 倍邻格中心距（≈ 139 km），更细的层在六边形格上会混叠成条纹。
 //
-// 面积口径两份：`CellAreaKm2` 等积（4πR²/n，默认，Σ 精确守恒、零 native 调用）与 `ExactCellAreaKm2`
-// （H3 逐格精确，判读 / 渲染 / 精度敏感场合）。`HopDistanceKm` 只在同一 res 内有效，且是有偏近似。
+// 面积两份口径：`CellAreaKm2` 等积（4πR²/n，默认，Σ 精确守恒、零 native 调用）与 `ExactCellAreaKm2`。
+// `HopDistanceKm` 只在同一 res 内有效，且是有偏近似。
 
 public sealed class SpatialScale
 {

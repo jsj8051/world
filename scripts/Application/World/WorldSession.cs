@@ -1,17 +1,14 @@
 using System;
 using System.Threading;
 using World.Application.Generation;
-using World.Application.Loading;
-using World.Application.Pages;
 using World.Data;
 using World.H3Grid;
 using World.Logic;
-using World.Render;
 using World.Utils;
 
 namespace World.Application.World;
 
-/// <summary>地形生成页拥有的世界会话：持有模拟、演化和当前事实，不依赖 Godot 场景树。</summary>
+/// <summary>世界会话：持有模拟、演化与当前事实，不依赖 Godot 场景树。</summary>
 public sealed class WorldSession : ITickable, IGeographyEvolutionControl, IDisposable
 {
 	readonly Action<string> _log;
@@ -38,8 +35,8 @@ public sealed class WorldSession : ITickable, IGeographyEvolutionControl, IDispo
 		ThrowIfDisposed();
 		if (IsInitialized) return;
 		ArgumentNullException.ThrowIfNull(spec);
-		var result = new WorldGenerationJob().Run(spec, WorldGenerationPresets.Production, CancellationToken.None);
-		Install(result);
+		var simulation = new WorldGenSimulation(WorldGenerationPresets.ProductionRes, PlanetGeometry.ProductionRadius);
+		Install(SculptingInitialization.Prepare(simulation, spec, CancellationToken.None));
 	}
 
 	void LogGenerationSummary()
@@ -74,7 +71,7 @@ public sealed class WorldSession : ITickable, IGeographyEvolutionControl, IDispo
 		_log?.Invoke($"[CLIMATE] temp={temperatureSum / n:F1} °C  land={landTemperatureSum / Math.Max(1, landCount):F1}  polar={polarTemperatureSum / Math.Max(1, polarCount):F1}  range={cold:F0}…{warm:F0}");
 	}
 
-	internal void Adopt(WorldGenerationResult result)
+	internal void Adopt(SculptingInitialization result)
 	{
 		ThrowIfDisposed();
 		ArgumentNullException.ThrowIfNull(result);
@@ -82,7 +79,7 @@ public sealed class WorldSession : ITickable, IGeographyEvolutionControl, IDispo
 		WorldPublished?.Invoke(Sim.Facts);
 	}
 
-	void Install(WorldGenerationResult result)
+	void Install(SculptingInitialization result)
 	{
 		_playback?.Stop();
 		_spec = result.Spec;
@@ -97,9 +94,7 @@ public sealed class WorldSession : ITickable, IGeographyEvolutionControl, IDispo
 	{
 		ThrowIfDisposed();
 		if (!IsInitialized) throw new InvalidOperationException("世界尚未初始化。");
-		WorldGenerationOptions options = WorldGenerationPresets.Production;
-		var result = new WorldGenerationJob().Run(Sim, _spec, options.InitialSculptingRounds,
-			CancellationToken.None);
+		var result = SculptingInitialization.Prepare(Sim, _spec, CancellationToken.None);
 		Adopt(result);
 	}
 

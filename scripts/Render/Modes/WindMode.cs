@@ -7,20 +7,11 @@ using static World.Utils.ColorRamp;
 namespace World.Render;
 
 /// <summary>
-/// 风场（气候）：**底色 = 风速**（蓝 → 青蓝 → 绿 → 黄 → 橙红，固定 0–1 物理域），
-/// **白色风丝 = 风向 / 流动**（<see cref="WindFlowOverlay"/>）。
+/// 风场（气候）：底色 = 风速（蓝 → 青蓝 → 绿 → 黄 → 橙红，固定 0–1 物理域），
+/// 白色风丝 = 风向 / 流动（<see cref="WindFlowOverlay"/>）。
 /// 数据源 = <c>Facts.Wind</c> 的三份视图；参数行 = 年均 + 逐月，变体行 = 地面 / 低空 / 自由。
-///
-/// 两轴正交：月份换"取哪个月"，变体换"取哪套风"。变体只换数据源，不重算、不改生成；
-/// 底色与风丝必须读同一份（<see cref="SelectedKind"/> 同时交给 <see cref="WindFlowOverlay"/>）。
-///
-/// @example
-/// <code>
-/// var mode = new WindMode(sim);
-/// mode.SetParameter(6);                 // 7 月
-/// mode.SetVariant(2);                   // 自由低层
-/// WindKind kind = mode.SelectedKind;    // 交给 WindFlowOverlay.Build
-/// </code>
+/// <para>两轴正交：月份换"取哪个月"，变体换"取哪套风"；变体只换数据源，不重算、不改生成。
+/// 底色与风丝必须读同一份（<see cref="SelectedKind"/> 同时交给 <see cref="WindFlowOverlay"/>）。</para>
 /// </summary>
 public sealed class WindMode : MapMode
 {
@@ -35,8 +26,8 @@ public sealed class WindMode : MapMode
 
 	public override string Name => "风场";
 
-	/// <summary>当前参数对应的月份（0 = 年均；1..MonthCount = 月份）。</summary>
-	public int SelectedMonth => Math.Clamp(_month, 0, MonthCount);
+	/// <summary>当前参数对应的月份（0 = 年均）。</summary>
+	public override int SelectedMonth => ParameterIndex;
 
 	/// <summary>当前风档（交给风丝层，保证底色与风丝同源）。</summary>
 	public WindKind SelectedKind => Kinds[Math.Clamp(_variant, 0, Kinds.Length - 1)];
@@ -70,7 +61,7 @@ public sealed class WindMode : MapMode
 			int month = Math.Clamp(_month, 0, MonthCount);
 			string label = month == 0 ? "年均" : $"{month} 月";
 			return $"底色 = 风速（软饱和显示 0–1：蓝 → 绿 → 黄 → 橙红）· 白色风丝 = 风向 / 流动"
-				+ $"（{label} · {KindNames[VariantIndex]}）";
+				+ $"（{label} · {KindNames[VariantIndex]}）· {ClimateSurfaceColor.Legend}";
 		}
 	}
 
@@ -80,9 +71,7 @@ public sealed class WindMode : MapMode
 		int month = Math.Clamp(_month, 0, MonthCount);
 		var set = facts.Wind.Get(SelectedKind);
 		float speed = Mathf.Clamp(set.SpeedAt(month, i), 0f, 1f);
-		var c = RampSampleSmooth(WindSpeedStops, speed);
-		// 海面用完整速度色带；陆地往暖灰里压一点，保住海陆轮廓（参考图用白色海岸线，这里没有海岸线层）。
-		return facts.FinalLand[i] ? c.Lerp(LandTint, 0.45f) : c;
+		return ClimateSurfaceColor.Apply(RampSampleSmooth(WindSpeedStops, speed), facts.FinalLand[i]);
 	}
 
 	int MonthCount => _p.Facts.Wind.MonthCount;
@@ -96,8 +85,6 @@ public sealed class WindMode : MapMode
 		new(0.75f, new Color(0.55f, 0.65f, 0.20f)),
 		new(1.00f, new Color(0.82f, 0.25f, 0.13f)),
 	};
-
-	static readonly Color LandTint = new(0.38f, 0.33f, 0.25f);
 
 	/// <summary>静风色（无方向可表达）。</summary>
 	public static readonly Color CalmColor = new(0.28f, 0.28f, 0.28f);

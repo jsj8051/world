@@ -67,7 +67,7 @@ internal sealed class MapBlockDescriptor
 internal sealed class GeographyManifest
 {
 	public const string CurrentFormat = "world.geography";
-	public const int CurrentSchemaVersion = 1;
+	public const int CurrentSchemaVersion = 2;
 	public const int MonthsPerYear = 12;
 	public const long MaxManifestBytes = 1024L * 1024;
 	public const int MaxEntryCount = 1024;
@@ -141,6 +141,8 @@ internal sealed class GeographyManifest
 	{
 		var schema = BuildSchema(HasProjectedSurface);
 		var actual = Blocks.ToDictionary(block => block.Id, StringComparer.Ordinal);
+		if (actual.ContainsKey(MonthlyDischargeBlock))
+			schema.Add(MonthlyDischargeBlock, new BlockRule(MapBlockElementType.F32, new[] { "12", "N" }));
 		foreach (var block in Blocks)
 			MapStructure.Require(schema.ContainsKey(block.Id), block.Path, "The block is not part of this schema.", MapIssueCode.UnexpectedBlock);
 		foreach (string id in schema.Keys)
@@ -191,6 +193,7 @@ internal sealed class GeographyManifest
 		}
 	}
 
+	internal const string MonthlyDischargeBlock = "hydrology/rivers/monthly_discharge_m3s";
 	sealed record BlockRule(MapBlockElementType Type, string[] Shape);
 	static readonly string[] ChannelNames = { "continental_collision", "continental_arc", "oceanic_arc", "subduction", "continental_rift", "oceanic_ridge" };
 	static Dictionary<string, BlockRule> BuildSchema(bool projected)
@@ -242,7 +245,7 @@ internal sealed class GeographyManifest
 			Add(prefix, f32, "C_" + channel, "distance_km");
 			Add(prefix, i32, "C_" + channel, "source_index");
 		}
-		Add("climate/", f32, "N", "precipitation_mm temperature_c hot_month_c cold_month_c pressure_annual_hpa dry_month_mm monsoon_strength ocean_current_warmth ocean_current_strength");
+		Add("climate/", f32, "N", "precipitation_mm temperature_c hot_month_c cold_month_c pressure_annual_hpa dry_month_mm ocean_current_warmth ocean_current_strength");
 		Add("climate/", f32, "12,N", "precipitation_monthly_mm temperature_monthly_c pressure_monthly_hpa");
 		Add("climate/", i32, "N", "dry_month_index");
 		Add("climate/", f32, "N,3", "ocean_current_direction");

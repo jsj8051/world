@@ -36,7 +36,7 @@ internal static class SculptingPlateTopology
 		}
 		if (collided.Count == 0) return plates;
 
-		var turns = movement.Rotations.Select(TurnVector).ToArray();
+		var turns = movement.Rotations.Select(PlateKinematics.TurnVector).ToArray();
 		var contact = new Dictionary<(int First, int Second), int>();
 		var perimeter = new int[plates.Length];
 		for (int cell = 0; cell < owners.Length; cell++)
@@ -52,7 +52,7 @@ internal static class SculptingPlateTopology
 				var pair = Pair(owner, other);
 				Vector3 direction = (ball.CellDirs[cell] + ball.CellDirs[neighbor]).Normalized();
 				Vector3 first = turns[owner].Cross(direction), second = turns[other].Cross(direction);
-				if ((first - second).Length() <= Math.Min(.032f, .025f + .3f * (first.Length() + second.Length())))
+				if (MovesTogether(first, second))
 					contact[pair] = contact.GetValueOrDefault(pair) + 1;
 			}
 		}
@@ -70,7 +70,7 @@ internal static class SculptingPlateTopology
 				|| contact.GetValueOrDefault(entry.Key) < .45f * perimeter[absorbed]) continue;
 			int total = sizes[receiver] + sizes[absorbed];
 			turns[receiver] = (turns[receiver] * sizes[receiver] + turns[absorbed] * sizes[absorbed]) / total;
-			plates[receiver] = plates[receiver].WithFragmentMotion(plates[receiver].ReferenceSeed, Rotation(receiver, turns[receiver]));
+			plates[receiver] = plates[receiver].WithFragmentMotion(plates[receiver].ReferenceSeed, PlateKinematics.Rotation(receiver, turns[receiver]));
 			plates[absorbed] = plates[absorbed].Extinguish();
 			receivers[absorbed] = receiver;
 			sizes[receiver] = total;
@@ -84,17 +84,17 @@ internal static class SculptingPlateTopology
 		return plates;
 	}
 
+	// 使用同一点的切向运动比较方向和相对差异，避免短步长下相向运动也被判成同步。
+	static bool MovesTogether(Vector3 first, Vector3 second)
+	{
+		const float minAlignment = .95f;
+		const float maxRelativeDifference = .45f;
+		float a = first.Length(), b = second.Length();
+		return a > 0 && b > 0 && first.Dot(second) >= minAlignment * a * b
+			&& (first - second).Length() <= maxRelativeDifference * (a + b);
+	}
+
 	static (int First, int Second) Pair(int first, int second)
 		=> first < second ? (first, second) : (second, first);
 
-	internal static Vector3 TurnVector(PlateRotation rotation)
-		=> new Vector3((float)rotation.Axis.X, (float)rotation.Axis.Y, (float)rotation.Axis.Z)
-			* (float)Math.IEEERemainder(rotation.AngleRadians, Math.Tau);
-
-	internal static PlateRotation Rotation(int plate, Vector3 turn)
-	{
-		double length = Math.Sqrt((double)turn.X * turn.X + (double)turn.Y * turn.Y + (double)turn.Z * turn.Z);
-		return length == 0 ? new PlateRotation(plate, new SpherePointD(0, 1, 0), 0)
-			: new PlateRotation(plate, new SpherePointD(turn.X / length, turn.Y / length, turn.Z / length), length);
-	}
 }

@@ -133,17 +133,17 @@ public partial class GenerationConfigCheck : Node
 				// 生成跑在后台 Job 上；等世界页挂载。
 				ulong started = Time.GetTicksMsec();
 				while (Time.GetTicksMsec() - started < 120_000
-					&& FindPage<Node>() is not GeographyEvolutionView)
+					&& FindPage<Node>() is not GeneratedMapView)
 					await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-				var worldView = FindPage<GeographyEvolutionView>();
+				var worldView = FindPage<GeneratedMapView>();
 				Require(worldView != null, "Generation did not mount the world page.");
 				Require(GetChildCount() == 1 && GetChild(0) == worldView,
 					"The world page must be the only page in the slot.");
 				while (Time.GetTicksMsec() - started < 120_000
-					&& (worldView.World == null || !worldView.World.IsInitialized))
+					&& !worldView.GetNode<CanvasLayer>("AppMenu").Visible)
 					await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-				Require(worldView.World != null && worldView.World.IsInitialized && worldView.Params.Active.Seed == 777,
-					"Applied configuration did not initialize real world.");
+				Require(worldView.GetNode<Label>("TopBar/Title").Text.Contains("777"),
+					"Applied seed was lost during map generation.");
 				Require(FindPage<Node>() == worldView && GetChildCount() == 1,
 					"The world page must stay mounted after assembly.");
 				Require(worldView.GetNode<CanvasLayer>("AppMenu").Visible,

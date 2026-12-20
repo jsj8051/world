@@ -6,12 +6,6 @@ namespace World.Utils;
 /// 分段三次 Hermite（PCHIP / Fritsch–Carlson 单调保形）：节点处 C1、段内不越过两端点值。
 /// 气压廓线必须用它——普通三次样条会在相邻节点之间过冲，过冲就是多出来的局部极值，
 /// 在气压场上会闭合出一圈圈不该存在的等压线。
-///
-/// @example
-/// <code>
-/// var slopes = MonotoneCubic.Slopes(xs, ys);
-/// float p = MonotoneCubic.Evaluate(xs, ys, slopes, latDeg);
-/// </code>
 /// </summary>
 internal static class MonotoneCubic
 {

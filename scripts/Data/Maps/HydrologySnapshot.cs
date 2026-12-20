@@ -56,10 +56,11 @@ internal sealed class RiversSnapshot
 	public float RunoffThreshold { get; }
 	public double RiverThresholdKm2 { get; }
 	public HydrologyRoutingSnapshot Routing { get; }
+	public SnapshotArray<float> MonthlyDischargeM3s { get; }
 
 	public RiversSnapshot(IEnumerable<int> downstream, IEnumerable<int> flowAccum, IEnumerable<double> flowAccumKm2,
 		IEnumerable<bool> isRiver, int sinkCount, IEnumerable<float> runoffAccum, IEnumerable<double> runoffAccumKm3,
-		float runoffThreshold, double riverThresholdKm2, HydrologyRoutingSnapshot routing)
+		float runoffThreshold, double riverThresholdKm2, HydrologyRoutingSnapshot routing, IEnumerable<float> monthlyDischargeM3s = null)
 	{
 		Downstream = new(MapStructure.Present(downstream, "hydrology.rivers.downstream"));
 		FlowAccum = new(MapStructure.Present(flowAccum, "hydrology.rivers.flowAccum"));
@@ -70,11 +71,19 @@ internal sealed class RiversSnapshot
 		RunoffAccumKm3 = new(MapStructure.Present(runoffAccumKm3, "hydrology.rivers.runoffAccumKm3"));
 		RunoffThreshold = runoffThreshold;
 		RiverThresholdKm2 = riverThresholdKm2;
+		MonthlyDischargeM3s = new(monthlyDischargeM3s ?? Array.Empty<float>());
 		Routing = MapStructure.Present(routing, "hydrology.rivers.routing");
 	}
 
 	internal void Validate(int cellCount)
 	{
+		if (MonthlyDischargeM3s.Count > 0)
+		{
+			MapStructure.Length(MonthlyDischargeM3s.Count, checked(cellCount * GeographyManifest.MonthsPerYear), "hydrology.rivers.monthlyDischarge");
+			for (int i = 0; i < MonthlyDischargeM3s.Count; i++)
+				MapStructure.Require(float.IsFinite(MonthlyDischargeM3s[i]) && MonthlyDischargeM3s[i] >= 0,
+					"hydrology.rivers.monthlyDischarge", "Discharge must be finite and nonnegative.", index: i);
+		}
 		MapStructure.Length(Downstream.Count, cellCount, "hydrology.rivers.downstream");
 		MapStructure.Length(FlowAccum.Count, cellCount, "hydrology.rivers.flowAccum");
 		MapStructure.Length(FlowAccumKm2.Count, cellCount, "hydrology.rivers.flowAccumKm2");

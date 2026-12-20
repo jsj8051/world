@@ -36,6 +36,14 @@ internal sealed class CivilizationConfigController
 	internal void Apply() => Run(_session.Apply, "文明配置已应用，仅本次运行有效。");
 	internal void ResetDraft() => Run(_session.ResetDraft, "已恢复默认，尚未应用。");
 
+	/// <summary>把页面级校验或启动失败显示到状态行，不改配置草稿。</summary>
+	internal void ReportError(string message)
+	{
+		_status = message;
+		_statusIsError = true;
+		StateChanged?.Invoke();
+	}
+
 	internal ProfileSelectOutcome TrySelectProfile(Guid id)
 	{
 		if (HasUnappliedChanges) return ProfileSelectOutcome.ConfirmationRequired;

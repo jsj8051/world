@@ -33,6 +33,8 @@ public sealed class TemperatureMode : MapMode
 		}
 	}
 
+	public override int SelectedMonth => ParameterIndex;
+
 	public override int ParameterIndex => Math.Clamp(_month, 0, MonthCount);
 
 	public override void SetParameter(int index) => _month = Math.Clamp(index, 0, MonthCount);
@@ -43,7 +45,7 @@ public sealed class TemperatureMode : MapMode
 		{
 			int month = Math.Clamp(_month, 0, MonthCount);
 			string label = month == 0 ? "年均" : $"{month} 月";
-			return $"固定物理域 {TempDomainMinC:F0}…+{TempDomainMaxC:F0} °C（{label}）";
+			return $"固定物理域 {TempDomainMinC:F0}…+{TempDomainMaxC:F0} °C（{label}）· {ClimateSurfaceColor.Legend}";
 		}
 	}
 
@@ -54,14 +56,12 @@ public sealed class TemperatureMode : MapMode
 		float t = month == 0
 			? facts.TemperatureC[i]
 			: facts.TemperatureMonthlyC[month - 1][i];
-		return RampSampleSmooth(TemperatureStops, t);
+		return ClimateSurfaceColor.Apply(RampSampleSmooth(TemperatureStops, t), facts.FinalLand[i]);
 	}
 
 	int MonthCount => _p.Facts.TemperatureMonthlyC.Length;
 
-	/// <summary>固定域下界（°C）。</summary>
 	public const float TempDomainMinC = -40f;
-	/// <summary>固定域上界（°C）。</summary>
 	public const float TempDomainMaxC = 40f;
 
 	/// <summary>温度色带（位置 = 物理 °C；严寒深蓝 → 冷蓝 → 凉青 → 温和绿 → 暖黄 → 热橙 → 酷热红）。</summary>

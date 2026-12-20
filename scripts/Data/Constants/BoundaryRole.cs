@@ -12,7 +12,7 @@ public enum BoundaryRole
     Upper,
     /// <summary>陆×陆的下盘（密度大的那块）：同样成山 —— 碰撞带两侧都是山。</summary>
     Lower,
-    /// <summary>陆×洋的**陆侧**（山链内移）；洋×洋的上盘（岛弧）。</summary>
+    /// <summary>陆×洋的陆侧（山链内移）；洋×洋的上盘（岛弧）。</summary>
     Arc,
     /// <summary>俯冲下去的那块：陆上是低矮增生楔，洋上是海沟。</summary>
     Slab,

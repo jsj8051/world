@@ -31,7 +31,7 @@ public static class PlateBoundaryBuilder
 
 		int slots = p * p;
 
-		// ── ① 计数：逐格边数 + 逐板块对边数 ──
+		// ① 计数：逐格边数 + 逐板块对边数
 		var edgesPerCell = new int[n];
 		var edgesPerPair = new int[slots];
 		var candidates = new List<PlateBoundaryEdge>();
@@ -57,7 +57,7 @@ public static class PlateBoundaryBuilder
 		int[] cellOffset = Prefix(edgesPerCell);
 		int edgeCount = candidates.Count;
 
-		// ── ② 定边：写进各板块对的连续区间 ──
+		// ② 定边：写进各板块对的连续区间
 		var edges = new PlateBoundaryEdge[edgeCount];
 		var pairCursor = new int[slots];
 		Array.Copy(pairOffset, pairCursor, slots);
@@ -77,7 +77,7 @@ public static class PlateBoundaryBuilder
 			else edgeIndex[EdgeKey(edge.CellA, edge.CellB)] = at;
 		}
 
-		// ── ③ 板块对 + 逐格关联（按各格邻居原序，浮点求和顺序即语义）──
+		// ③ 板块对 + 逐格关联（按各格邻居原序，浮点求和顺序即语义）
 		var pairs = new PlateBoundaryPair[slots];
 		for (int a = 0; a < p; a++)
 		{

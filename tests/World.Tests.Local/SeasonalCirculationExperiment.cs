@@ -28,7 +28,7 @@ static partial class SeasonalCirculationExperiment
 		CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
 		var ball = new Ball(res: 2, radius: 1f);
 		var oceanGrid = BuildGrid(ball, new bool[ball.CellIds.Length]);
-		var spec = new ClimateSpec { ContinentalityNoiseC = 0f };
+		var spec = new ClimateSpec();
 		var insolation = MonthlyInsolation.BuildYear(spec.Months, spec.ObliquityDeg);
 		var oceanTemperatures = BuildTemperatures(oceanGrid, spec, insolation);
 		bool midlatitudePassed = RunContinent(ball, spec, insolation, oceanTemperatures, 10, 55);
@@ -53,8 +53,8 @@ static partial class SeasonalCirculationExperiment
 		var annualTemperature = AnnualMean(temperatures);
 		var annualOceanTemperature = AnnualMean(oceanTemperatures);
 		var coarse = CoarseLayer.Identity(grid);
-		var pressureModel = PressureFieldModel.Create(grid, spec, coarse, annualTemperature);
-		var backgroundModel = PressureFieldModel.Create(grid, new ClimateSpec { PressureThermalGain = 0f }, coarse, annualTemperature);
+		var pressureModel = PressureFieldModel.Create(grid, spec, coarse);
+		var backgroundModel = PressureFieldModel.Create(grid, new ClimateSpec { PressureThermalGain = 0f }, coarse);
 		int radiusHops = Math.Max(1, (int)Math.Ceiling(2 * spec.PressureThermalSmoothKm / coarse.NeighborKm));
 		var thermalKernel = CoarseKernel.Build(coarse, spec.PressureThermalSmoothKm, radiusHops);
 		var windSolver = LegacyWindSolver.Create(grid, spec);
@@ -160,7 +160,7 @@ static partial class SeasonalCirculationExperiment
 	{
 		var temperatures = insolation.Select(_ => new float[grid.Count]).ToArray();
 		var baseTemperature = new TemperatureModel();
-		baseTemperature.Compute(grid, spec, coastalWarmth: null, seed: 7);
+		baseTemperature.Compute(grid, spec, coastalWarmth: null);
 		MonthlyTemperatureModel.Compute(grid, spec, baseTemperature.AnnualC, insolation, temperatures, CancellationToken.None);
 		return temperatures;
 	}

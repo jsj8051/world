@@ -4,11 +4,7 @@ using Godot;
 
 namespace World.Utils;
 
-/// <summary>
-/// 通用数值核：平滑阶跃、高斯带、已排序样本的分位。
-/// 收录口径：**没有世界语义的纯函数/纯数据类型**一律放 Utils（不限使用处数）；带板块/气候/河流等
-/// 领域语义的实现留在它的语义拥有者旁边。
-/// </summary>
+/// <summary>通用数值核：平滑阶跃、高斯带、球面角权重、两端淡出、已排序样本的分位。没有世界语义。</summary>
 public static class MathOps
 {
 	/// <summary>平滑阶跃：<c>x ≤ a</c> ⇒ 0、<c>x ≥ b</c> ⇒ 1，中间二阶连续。<c>b ≤ a</c> ⇒ 硬阶跃。</summary>

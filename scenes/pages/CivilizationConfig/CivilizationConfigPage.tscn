@@ -11,8 +11,6 @@ script = ExtResource("view")
 text = "文明演化配置"
 
 [node name="Generate" parent="Card/Scroll/Workspace/Footer" index="2"]
-disabled = true
-tooltip_text = "文明演化尚未实现"
 text = "开始演化"
 
 [node name="Editor" parent="Card/Scroll/Workspace/Body/Settings/EditorSlot" instance=ExtResource("editor")]

@@ -9,8 +9,7 @@ public static class RotationOps
 	public static RotationD Inverse(RotationD rotation)
 		=> new(-rotation.X, -rotation.Y, -rotation.Z, rotation.W);
 
-	/// <summary>单位轴与任意有限弧度构造旋转，不引入时间或速度。</summary>
-	/// <example><code>var turn = RotationOps.FromAxisAngle(new SpherePointD(0, 1, 0), Math.PI);</code></example>
+	/// <summary>单位轴 + 任意有限弧度构造旋转，不引入时间或速度。</summary>
 	public static RotationD FromAxisAngle(SpherePointD axis, double angleRadians)
 	{
 		if (axis == null) throw new ArgumentNullException(nameof(axis));
@@ -21,7 +20,6 @@ public static class RotationOps
 	}
 
 	/// <summary>组合两个姿态并归一化，避免多轮乘法累积浮点长度误差。</summary>
-	/// <example><code>var pose = RotationOps.Compose(turn, previous);</code></example>
 	public static RotationD Compose(RotationD after, RotationD before)
 	{
 		if (after == null) throw new ArgumentNullException(nameof(after));
@@ -33,8 +31,7 @@ public static class RotationOps
 			after.W * before.W - after.X * before.X - after.Y * before.Y - after.Z * before.Z);
 	}
 
-	/// <summary>把单位方向从参考坐标旋转到当前坐标。</summary>
-	/// <example><code>var direction = RotationOps.Apply(pose, referenceDirection);</code></example>
+	/// <summary>把单位方向从参考坐标系旋转到当前坐标系。</summary>
 	public static SpherePointD Apply(RotationD rotation, SpherePointD direction)
 	{
 		if (rotation == null) throw new ArgumentNullException(nameof(rotation));
@@ -46,13 +43,24 @@ public static class RotationOps
 
 	/// <summary>旋转笛卡尔向量，保留长度。</summary>
 	public static (double X, double Y, double Z) Apply(RotationD rotation, double x, double y, double z)
+		=> ApplyQuaternion(rotation.X, rotation.Y, rotation.Z, rotation.W, x, y, z);
+
+	/// <summary>旋转向量的方向为轴、长度为弧度；直接旋转向量，不分配轴或四元数对象。</summary>
+	internal static (double X, double Y, double Z) ApplyRotationVector(double rx, double ry, double rz,
+		double x, double y, double z)
 	{
-		double tx = 2 * (rotation.Y * z - rotation.Z * y);
-		double ty = 2 * (rotation.Z * x - rotation.X * z);
-		double tz = 2 * (rotation.X * y - rotation.Y * x);
-		return (x + rotation.W * tx + rotation.Y * tz - rotation.Z * ty,
-			y + rotation.W * ty + rotation.Z * tx - rotation.X * tz,
-			z + rotation.W * tz + rotation.X * ty - rotation.Y * tx);
+		double length = Math.Sqrt(rx * rx + ry * ry + rz * rz);
+		if (length == 0) return (x, y, z);
+		double half = Math.IEEERemainder(length, Math.Tau) / 2, scale = Math.Sin(half) / length;
+		return ApplyQuaternion(rx * scale, ry * scale, rz * scale, Math.Cos(half), x, y, z);
+	}
+
+	static (double X, double Y, double Z) ApplyQuaternion(double qx, double qy, double qz, double qw,
+		double x, double y, double z)
+	{
+		double tx = 2 * (qy * z - qz * y), ty = 2 * (qz * x - qx * z), tz = 2 * (qx * y - qy * x);
+		return (x + qw * tx + qy * tz - qz * ty,
+			y + qw * ty + qz * tx - qx * tz, z + qw * tz + qx * ty - qy * tx);
 	}
 
 	static RotationD Normalize(double x, double y, double z, double w)

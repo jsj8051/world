@@ -1,8 +1,8 @@
 using Godot;
-using System;                      // MathF（对数式显示变换）
+using System;
 using System.Collections.Generic;
-using static World.Utils.ColorRamp;        // ColorStop / RampSampleSmooth（取色方式，复用不复制）
-using World.Logic;                   // IWorldFactsSource（世界事实）
+using static World.Utils.ColorRamp;
+using World.Logic;
 
 namespace World.Render;
 
@@ -32,6 +32,8 @@ public sealed class PrecipitationMode : MapMode
 		}
 	}
 
+	public override int SelectedMonth => ParameterIndex;
+
 	public override int ParameterIndex => Math.Clamp(_month, 0, MonthCount);
 
 	public override void SetParameter(int index) => _month = Math.Clamp(index, 0, MonthCount);
@@ -41,9 +43,10 @@ public sealed class PrecipitationMode : MapMode
 		get
 		{
 			int month = Math.Clamp(_month, 0, MonthCount);
-			return month == 0
+			string scale = month == 0
 				? $"年累计 · 0–{AnnualDomainMm:0} mm/年（对数显示）"
 				: $"{month} 月 · 0–{MonthlyDomainMm:0} mm/月（对数显示）";
+			return $"{scale} · {ClimateSurfaceColor.Legend}";
 		}
 	}
 
@@ -54,7 +57,7 @@ public sealed class PrecipitationMode : MapMode
 		float position = month == 0
 			? PrecipNorm(facts.PrecipitationMm[i])
 			: PrecipNorm(facts.PrecipitationMonthlyMm[month - 1][i] * (AnnualDomainMm / MonthlyDomainMm));
-		return RampSampleSmooth(PrecipStops, position);
+		return ClimateSurfaceColor.Apply(RampSampleSmooth(PrecipStops, position), facts.FinalLand[i]);
 	}
 
 	int MonthCount => _p.Facts.PrecipitationMonthlyMm.Length;

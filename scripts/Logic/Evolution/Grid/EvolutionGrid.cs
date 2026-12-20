@@ -26,7 +26,6 @@ public sealed class EvolutionGrid
 	readonly int[] _faceStart;
 	internal EvolutionFace[] Faces { get; }
 
-	/// <summary>格数。</summary>
 	public int CellCount => _cells.Count;
 	/// <summary>物理球半径（km）。</summary>
 	public double RadiusKm { get; }

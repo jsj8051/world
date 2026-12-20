@@ -11,19 +11,13 @@ public sealed class EvolutionFrame
 {
 	readonly IReadOnlyList<PlateMotion> _motions;
 
-	/// <summary>冻结定义。</summary>
 	public EvolutionDefinition Definition { get; }
-	/// <summary>当前时钟。</summary>
 	public EvolutionClock Clock { get; }
 	/// <summary>逐板块运动状态（长度 = 板块数）。</summary>
 	public IReadOnlyList<PlateMotion> Motions => _motions;
-	/// <summary>地壳材料真源。</summary>
 	public EvolutionCrust Material { get; }
-	/// <summary>全球被动地幔库存。</summary>
 	public MantleReservoir Mantle { get; }
-	/// <summary>逐格只读投影。</summary>
 	public CrustProjection Projection { get; }
-	/// <summary>物质收支账本。</summary>
 	public EvolutionBudget Budget { get; }
 	/// <summary>本步在无相应构造过程处修正的面积，单位 km²。修正不改变地壳体积。</summary>
 	public double CoverageCorrectionKm2 { get; }

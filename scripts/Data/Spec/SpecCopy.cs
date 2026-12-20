@@ -9,7 +9,6 @@ namespace World.Data;
 /// </summary>
 static class SpecCopy
 {
-	/// <summary>复制 <typeparamref name="T"/> 的全部公开可写属性。</summary>
 	internal static void CopyProperties<T>(T source, T target) where T : class
 	{
 		if (source == null) throw new ArgumentNullException(nameof(source));

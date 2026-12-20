@@ -5,7 +5,7 @@ using World.Utils;
 namespace World.Render;
 
 /// <summary>
-/// 地形模式。最终格心海拔通过固定的连续色带映射为一格一色。
+/// 球面使用连续地貌，平面导出保留逐格海拔色带。
 /// </summary>
 public sealed class TerrainMode : MapMode
 {
@@ -13,15 +13,17 @@ public sealed class TerrainMode : MapMode
 
 	public TerrainMode(IWorldFactsSource p) => _p = p;
 
+	internal WorldFacts Facts => _p.Facts;
+
 	public override string Name => "地形";
 
-	public override string ScaleCaption => "最终格心海拔 · 连续色带 −11,200 到 +8,500 m";
+	public override string ScaleCaption => "自然地貌 · 植被、地势与水深";
 
 	public override Color CellColorAt(int i) => ColorAtElevation(_p.Facts.HeightM[i]);
 
 	internal static Color ColorAtElevation(float heightM) => ColorRamp.RampSampleSmooth(Stops, heightM);
 
-	/// <summary>连续海拔色带（表现层；与判读档解耦）。从深渊到最高峰共 16 个停点，位置覆盖 −11,200…8,500 m。</summary>
+	/// <summary>连续海拔色带（表现层；与判读档解耦），位置覆盖 −11,200…8,500 m。</summary>
 	static readonly ColorRamp.ColorStop[] Stops =
 	{
 		new(-11200f, new Color(0.02f, 0.05f, 0.18f)),   // 深渊

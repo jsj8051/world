@@ -15,6 +15,7 @@ theme = ExtResource("2_theme")
 script = ExtResource("1_library")
 CatalogPath = NodePath("Margin/Box/Catalog")
 BackButtonPath = NodePath("Footer/BackButton")
+TitlePath = NodePath("Margin/Box/Header/Title")
 
 [node name="Backdrop" type="ColorRect" parent="." unique_id=713307374]
 layout_mode = 1

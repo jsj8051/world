@@ -11,13 +11,6 @@ namespace World.Render;
 /// 积分、分桶与网格都在 <see cref="FlowParticleOverlay"/>；本类负责取"哪个月 / 哪一档风"、
 /// 近白色配色，以及换月/换档的异步构建与网格缓存。
 /// 视觉参考 cambecc/earth（MIT）的 wind map；这里是 Godot 流线粒子的重实现，不含其源码。
-///
-/// @example
-/// <code>
-/// var wind = new WindFlowOverlay { Name = "WindFlow" };
-/// AddChild(wind);
-/// wind.SetContext(facts, windMode);
-/// </code>
 /// </summary>
 internal sealed partial class WindFlowOverlay : FlowParticleOverlay, IMapLayer
 {

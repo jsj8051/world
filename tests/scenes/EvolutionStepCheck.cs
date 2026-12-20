@@ -20,7 +20,7 @@ public partial class EvolutionStepCheck : Node
 		await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 		var root = (GeographyEvolutionView)GetTree().CurrentScene;
 		var world = root.World;
-		if (world?.SculptingRoundIndex != WorldGenerationPresets.Production.InitialSculptingRounds
+		if (world?.SculptingRoundIndex != 0
 			|| world.Sim.Ball.Res != WorldGenerationPresets.ProductionRes
 			|| world.Sim.Facts.BiomeByCell.Count != world.Sim.Ball.CellIds.Length)
 		{

@@ -10,8 +10,8 @@ namespace World.Render;
 /// <summary>
 /// 地壳图（成因层）：底色 = 陆壳 / 洋壳，叠加六类活动边界的最近影响。
 /// 数据源全部来自 <see cref="WorldFacts"/>：板块表给壳型，边界集 + 逐边运动经
-/// <see cref="TectonicInfluenceOps"/> 现算逐格通道与距离。显示半径是**判读尺度**，
-/// 不参与生产公式；生产剖面仍由地形阶段另算。
+/// <see cref="TectonicInfluenceOps"/> 现算逐格通道与距离。
+/// 显示半径是判读尺度，不参与生产公式；生产剖面仍由地形阶段另算。
 /// </summary>
 public sealed class CrustMode : MapMode
 {
@@ -30,12 +30,12 @@ public sealed class CrustMode : MapMode
 	// 通道色：与底色（土黄 / 深蓝）拉开明度与色相。
 	static Color ColorOf(TectonicChannel channel) => channel switch
 	{
-		TectonicChannel.ContinentalCollision => new Color(0.75f, 0.10f, 0.08f),   // 暗红
-		TectonicChannel.ContinentalArc => new Color(0.92f, 0.42f, 0.05f),          // 橙
-		TectonicChannel.OceanicArc => new Color(0.96f, 0.86f, 0.10f),              // 黄
-		TectonicChannel.Subduction => new Color(0.50f, 0.15f, 0.70f),              // 紫
-		TectonicChannel.ContinentalRift => new Color(0.10f, 0.70f, 0.25f),         // 绿
-		TectonicChannel.OceanicRidge => new Color(0.10f, 0.80f, 0.90f),            // 青
+		TectonicChannel.ContinentalCollision => new Color(0.75f, 0.10f, 0.08f),
+		TectonicChannel.ContinentalArc => new Color(0.92f, 0.42f, 0.05f),
+		TectonicChannel.OceanicArc => new Color(0.96f, 0.86f, 0.10f),
+		TectonicChannel.Subduction => new Color(0.50f, 0.15f, 0.70f),
+		TectonicChannel.ContinentalRift => new Color(0.10f, 0.70f, 0.25f),
+		TectonicChannel.OceanicRidge => new Color(0.10f, 0.80f, 0.90f),
 		_ => Colors.Magenta,
 	};
 
@@ -120,7 +120,7 @@ public sealed class CrustMode : MapMode
 			float reach = ReachOf(channel);
 
 			// 只按距离衰减：同通道不同边界的强度差异若也上色，最近源切换会拉出放射状色条，
-			// 把「构造体制 + 距离」的判读带偏。强度留到生产剖面里用。
+			// 把"构造体制 + 距离"的判读带偏；强度留到生产剖面里用。
 			for (int i = 0; i < n; i++)
 			{
 				if (field.SourceIndex[i] < 0) continue;

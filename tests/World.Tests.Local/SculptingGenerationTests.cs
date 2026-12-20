@@ -9,7 +9,6 @@ using World.Application.Pages;
 using World.Application.World;
 using World.Data;
 using World.Data.Generation;
-using World.Data.Work;
 using World.Logic;
 using World.Utils;
 
@@ -17,41 +16,18 @@ namespace World.Tests;
 
 static class SculptingGenerationTests
 {
-	internal static void ProductionEntryPublishesEveryCompleteRound()
-		=> CheckProductionEntry(1, verifySnapshot: true);
+	internal static void SculptingSessionPublishesEveryCompleteRound()
+		=> CheckSculptingSession(1, verifySnapshot: true);
 
 	internal static void ProductionScaleSmoke()
-		=> CheckProductionEntry(WorldGenerationPresets.Production.Resolution, verifySnapshot: false);
+		=> CheckSculptingSession(WorldGenerationPresets.Production.Resolution, verifySnapshot: false);
 
-	static void CheckProductionEntry(int resolution, bool verifySnapshot)
+	static void CheckSculptingSession(int resolution, bool verifySnapshot)
 	{
-		var options = WorldGenerationPresets.Production;
 		var stopwatch = Stopwatch.StartNew();
-		var config = new GenerationConfig();
-		using var flow = resolution == options.Resolution
-			? WorldGenerationFlow.CreateProduction(config)
-			: new WorldGenerationFlow(WorldGenerationSpecs.Create(config), options with { Resolution = resolution });
-		flow.Start();
-		var outcome = flow.Poll();
-		while (outcome.State == WorldGenerationState.Running && stopwatch.Elapsed < TimeSpan.FromMinutes(3))
-		{
-			Thread.Sleep(1);
-			outcome = flow.Poll();
-		}
-		Program.True(outcome.State == WorldGenerationState.Succeeded,
-			$"配置页的生成流程必须交付完整雕刻世界。{outcome.Failure?.Message}");
-		var work = new List<WorkSignal>();
-		while (flow.TryReadProgress(out var signal)) work.Add(signal);
-		var startedStages = work.Where(signal => signal.Kind == WorkSignalKind.StageStarted)
-			.Select(signal => signal.StageId);
-		Program.True(startedStages.SequenceEqual(new[]
-		{
-			"grid", "plate", "terrain", "sculpting", "sculpting.plate.movement", "sculpting.surface.transport",
-			"sculpting.terrain", "sculpting.climate", "sculpting.hydrology",
-			"sculpting.biome.classification", "sculpting.index",
-		}) && work[^1].Kind == WorkSignalKind.JobCompleted, "加载页只能看到按实际工作顺序发布的阶段");
-		var result = outcome.Result;
-		var sim = result.Simulation;
+		var sim = new WorldGenSimulation(resolution, PlanetGeometry.ProductionRadius);
+		var spec = WorldGenerationSpecs.Create(new GenerationConfig());
+		var result = SculptingInitialization.Prepare(sim, spec, default);
 		Program.True(sim.Facts == null, "后台生成的完整快照由会话发布");
 		using var world = new WorldSession(reportEvolutionFailure: error => throw new InvalidOperationException("雕刻失败", error));
 		IGeographyEvolutionControl control = world;
@@ -60,9 +36,16 @@ static class SculptingGenerationTests
 		world.Adopt(result);
 		var initial = sim.Facts;
 		long start = initial.SculptingRoundIndex.Value;
-		Console.WriteLine($"  res{resolution} 初始雕刻至第 {start} 轮，耗时 {stopwatch.Elapsed.TotalSeconds:F1}s");
-		Program.True(start == options.InitialSculptingRounds && initial.SourceTimeMa == null
-			&& control.Status == EvolutionControlStatus.Paused, "生成入口发布完整轮次并处于暂停状态");
+		Console.WriteLine($"  res{resolution} 初始地图为第 {start} 轮，耗时 {stopwatch.Elapsed.TotalSeconds:F1}s");
+		Program.True(start == 0 && result.Sculpting.CompletedRounds == 0 && initial.SourceTimeMa == null
+			&& control.Status == EvolutionControlStatus.Paused, "雕刻会话发布完整轮次并处于暂停状态");
+		Program.True(!initial.Rivers.IsRiver.Any(isRiver => isRiver) && initial.Rivers.RunoffAccum.All(mm => mm == 0),
+			"初始化只建立排水路径，不能提前产生河流和径流");
+		var baseHeight = TerrainManager.BuildInitialHeight(sim.Ball, result.Spec, initial.Crust, sim.Plate.LandBaseDropM);
+		Program.True(initial.HeightM.SequenceEqual(baseHeight), "首张地图必须逐格等于基础地表");
+		world.Tick(60);
+		Program.True(!world.EvolutionBusy && published.SequenceEqual(new[] { 0L }) && ReferenceEquals(sim.Facts, initial),
+			"未收到演化指令时，经过时间不能推动初始地图");
 		var drainedHeights = (float[])initial.HeightM.Clone();
 		InitialInlandSeaOps.Fill(sim.Ball, drainedHeights, initial.Crust.Type, initial.SeaLevelM);
 		Program.True(initial.HeightM.SequenceEqual(drainedHeights), "首张地图的地表在派生水系之前完成封闭浅海清理");
@@ -77,7 +60,7 @@ static class SculptingGenerationTests
 			&& published.SequenceEqual(new[] { start, start + 1, start + 2 }),
 			"跳转必须顺序发布每个完整中间轮次");
 		Program.True(sim.Facts.BiomeByCell.Count == sim.Facts.HeightM.Length
-			&& sim.Facts.BiomeByCell.Any(type => type.HasValue), "生产入口发布与地表对齐的群系");
+			&& sim.Facts.BiomeByCell.Any(type => type.HasValue), "雕刻会话发布与地表对齐的群系");
 		if (verifySnapshot)
 		{
 			var snapshot = GeographySnapshotCapture.Capture(sim.Facts,
@@ -89,8 +72,9 @@ static class SculptingGenerationTests
 			WorldFacts beforeRegeneration = sim.Facts;
 			world.Regenerate();
 			Program.True(ReferenceEquals(world.Sim, sim) && !ReferenceEquals(sim.Facts, beforeRegeneration)
-				&& sim.Facts.SculptingRoundIndex == start && sim.Facts.Evolution == null && published[^1] == start,
-				"重新生成复用当前查看器的事实来源，并发布新世界的首轮雕刻");
+				&& sim.Facts.SculptingRoundIndex == start && sim.Facts.Evolution == null && published[^1] == start
+				&& sim.Facts.HeightM.SequenceEqual(baseHeight) && sim.Facts.Rivers.MonthlyDischargeM3s.Length == 0,
+				"重新生成复用当前查看器的事实来源，并回到第 0 轮");
 		}
 		Console.WriteLine($"  res{resolution} 发布至第 {world.SculptingRoundIndex} 轮，共 {sim.Ball.CellIds.Length} 格，累计 {stopwatch.Elapsed.TotalSeconds:F1}s");
 	}
@@ -109,7 +93,7 @@ static class SculptingGenerationTests
 		var first = sculpting.PrepareNext(CancellationToken.None, modules.Add);
 		Program.True(modules.SequenceEqual(new[]
 		{
-			"plate.movement", "surface.transport", "terrain", "climate", "hydrology", "biome.classification", "index",
+			"plate.movement", "surface.transport", "plate.mechanics", "plate.topology", "terrain", "climate", "water.cycle", "surface.erosion", "hydrology", "biome.classification", "index",
 		}), "本轮的全部模块按事实依赖执行");
 		Program.True(sculpting.CompletedRounds == 0 && ReferenceEquals(simulation.Facts, initial),
 			"完整候选产生前后都不会提前提交");
@@ -120,15 +104,20 @@ static class SculptingGenerationTests
 			.Where(cell => firstTransport.Contacts[cell] == SculptingCrustContact.OceanSpreading).ToArray();
 		float sea = firstTransport.Surface.SeaLevelM;
 		float waterline = sea - Math.Min(20, .1f * (sea - ridgeElevation));
+		var sampled = firstTransport.SampledCells;
 		Program.True(gaps.Length > 0 && gaps.All(cell =>
 		{
-			var opening = firstTransport.Coverage.Openings[cell].Value;
-			float firstShore = Math.Min(waterline, first.Round.Source.Surface.HeightM[opening.First]);
-			float secondShore = Math.Min(waterline, first.Round.Source.Surface.HeightM[opening.Second]);
+			float lowest = ridgeElevation, highest = ridgeElevation;
+			foreach (int neighbor in simulation.Ball.CellNeighbors[cell])
+			{
+				if (sampled[neighbor] < 0) continue;
+				float shore = Math.Min(waterline, firstTransport.Surface.HeightM[neighbor]);
+				lowest = Math.Min(lowest, shore);
+				highest = Math.Max(highest, shore);
+			}
 			float height = firstTransport.Surface.HeightM[cell];
-			return height >= Math.Min(ridgeElevation, Math.Min(firstShore, secondShore)) - .01f
-				&& height <= Math.Max(ridgeElevation, Math.Max(firstShore, secondShore)) + .01f;
-		}), "新洋壳过渡至采用同一垂直倍率的洋脊基底");
+			return height >= lowest - .01f && height <= highest + .01f;
+		}), "新洋壳在两岸采样高度与洋脊基底之间连续过渡");
 		sculpting.Commit(first);
 		var second = sculpting.PrepareNext(CancellationToken.None);
 		Program.True(ReferenceEquals(second.Round.Source, first.Round.Candidate), "第二轮消费第一轮已雕刻地表");

@@ -8,8 +8,8 @@ namespace World.Utils;
 /// 按路径创建 shader 材质：加载 shader → new <see cref="ShaderMaterial"/> → 交给调用方设自己的 uniform。
 ///
 /// 约定：
-/// · **每个调用方一份实例**（不共享）——各图层的 uniform 互不干扰；
-/// · **失败只报错并返回 false**，不抛异常：渲染层据此退化为"这部分不画"，游戏继续跑；
+/// · 每个调用方一份实例（不共享）——各图层的 uniform 互不干扰；
+/// · 失败只报错并返回 false，不抛异常：渲染层据此退化为"这部分不画"，游戏继续跑；
 /// · 同一路径的缺失只记一条日志（多次重建不刷屏）。
 /// </summary>
 internal static class ShaderMaterialFactory

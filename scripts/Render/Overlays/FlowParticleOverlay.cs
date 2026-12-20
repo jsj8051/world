@@ -14,7 +14,7 @@ namespace World.Render;
 /// </summary>
 internal abstract partial class FlowParticleOverlay : MeshInstance3D
 {
-	// ── 共用标定（两族图层必须一致；各层差异放进虚属性）──────────────────────
+	// 共用标定（两族图层必须一致；各层差异放进虚属性）
 	protected const float StepCells = 0.4f;              // 积分步长 = 邻格中心距 × 此系数（res4 约 18.6 km）
 	protected const float MaxHalfArcRad = 0.25f;         // 单向最大弧长（rad）：双向合计 ≤ 0.5 rad
 	protected const float MinLineArcRad = 0.02f;         // 短于此弧长的线不画
@@ -30,7 +30,7 @@ internal abstract partial class FlowParticleOverlay : MeshInstance3D
 	/// <summary>线头/线尾淡出区宽度（占线长比例）：两端各 7% 内收到全透明。</summary>
 	const float EndTaperWidth = 0.07f;
 
-	// ── 场与几何 ──
+	// 场与几何
 	protected Vector3[] CellDirs;
 	protected Vector3[] SmoothDirs;
 	protected float[] Speed;
@@ -46,7 +46,7 @@ internal abstract partial class FlowParticleOverlay : MeshInstance3D
 	float _rateScale = 1f;
 	readonly Random _rng = new(42);
 
-	// ── 子类参数（差异全在这里）────────────────────────────────────────────
+	// 子类参数（差异全在这里）
 	protected abstract int SeedCount { get; }
 	protected abstract float MinSpeedMul { get; }
 	protected abstract float FilledSpeed { get; }
@@ -122,8 +122,7 @@ internal abstract partial class FlowParticleOverlay : MeshInstance3D
 		_material.SetShaderParameter("u_time", _flowTime);
 	}
 
-	// ── 1. 方向场 / 速度场 ────────────────────────────────────────────────
-
+	// 1. 方向场 / 速度场
 	protected void BuildField(Vector3[] raw, float[] strength)
 	{
 		int n = CellDirs.Length;
@@ -231,8 +230,7 @@ internal abstract partial class FlowParticleOverlay : MeshInstance3D
 		return speed >= MinTraceSpeed;
 	}
 
-	// ── 3. 种子 / 流线积分 ────────────────────────────────────────────────
-
+	// 3. 种子 / 流线积分
 	List<int> BuildSeeds()
 	{
 		var seeds = new List<int>(SeedCount);
@@ -397,8 +395,7 @@ internal abstract partial class FlowParticleOverlay : MeshInstance3D
 		};
 	}
 
-	// ── 4. 静态 ribbon 网格 ───────────────────────────────────────────────
-
+	// 4. 静态 ribbon 网格
 	protected ArrayMesh BuildMesh(List<FlowLine> lines)
 	{
 		int pointCount = 0;
@@ -472,8 +469,7 @@ internal abstract partial class FlowParticleOverlay : MeshInstance3D
 		return fallback.LengthSquared() > 1e-12f ? fallback.Normalized() : Vector3.Zero;
 	}
 
-	// ── 5. 材质 / 彗星 LUT ────────────────────────────────────────────────
-
+	// 5. 材质 / 彗星 LUT
 	protected bool EnsureMaterial()
 	{
 		if (_material != null) return true;
@@ -528,8 +524,7 @@ internal abstract partial class FlowParticleOverlay : MeshInstance3D
 		return ImageTexture.CreateFromImage(image);
 	}
 
-	// ── 6. 数据结构 ───────────────────────────────────────────────────────
-
+	// 6. 数据结构
 	protected readonly struct TracedPoint
 	{
 		public readonly Vector3 P;

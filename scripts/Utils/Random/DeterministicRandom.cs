@@ -3,9 +3,7 @@ using System;
 namespace World.Utils;
 
 /// <summary>
-/// 确定性随机（SplitMix64 状态可序列化）。
-/// 读档续跑无分叉的关键：Random 状态入档（.cmp v4 头部 8B），Continue 从存档状态继续消耗，
-/// 与"从头跑 N+M ticks"的随机序列完全一致。
+/// 确定性随机（SplitMix64）。状态可经 <see cref="State"/> 存取后原样续跑，与不间断消耗同一序列。
 /// 继承 System.Random：现有调用点（NextDouble/Next/Next(int)）多态兼容。
 /// </summary>
 public sealed class DeterministicRandom : Random
@@ -18,13 +16,13 @@ public sealed class DeterministicRandom : Random
         NextU64();   // 预热（种子扩散）
     }
 
-    /// <summary>从存档状态恢复（必须与写入时的状态完全一致）。</summary>
+    /// <summary>从既有状态恢复（必须与写入时的状态完全一致）。</summary>
     public DeterministicRandom(ulong state) : base((int)(state & 0x7FFFFFFF))
     {
         _state = state;
     }
 
-    /// <summary>当前状态（入档 8B）。</summary>
+    /// <summary>当前状态（8B）。</summary>
     public ulong State => _state;
 
     /// <summary>SplitMix64 单步。</summary>

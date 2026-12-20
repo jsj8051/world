@@ -3,10 +3,14 @@
     <TargetFramework>net8.0</TargetFramework>
     <RootNamespace>world</RootNamespace>
   </PropertyGroup>
+  <Import Project="core/SimulationSources.props" />
   <ItemGroup>
+    <Compile Remove="core/**/*.cs" />
+    <Compile Remove="@(SimulationSource)" MatchOnMetadata="FullPath" MatchOnMetadataOptions="PathLike" />
     <!-- 测试 / 诊断工程放 tests/，整体排除出游戏程序集（见 tests/README.md）。 -->
     <Compile Remove="tests/**/*.cs" />
     <Compile Include="tests/scenes/EvolutionStepCheck.cs" Condition="'$(Configuration)' == 'Debug'" />
+    <Compile Include="tests/scenes/GeographyEvolution/*.cs" Condition="'$(Configuration)' == 'Debug'" />
     <Compile Include="tests/scenes/MapSampleExport.cs" Condition="'$(Configuration)' == 'Debug'" />
     <Compile Include="tests/scenes/MapImportCheck.cs" Condition="'$(Configuration)' == 'Debug'" />
     <Compile Include="tests/scenes/WorldPresentationCheck.cs" Condition="'$(Configuration)' == 'Debug'" />
@@ -32,8 +36,6 @@
     <InternalsVisibleTo Include="World.Tests.Local" />
   </ItemGroup>
   <ItemGroup>
-    <!-- H3 原生库（native/h3/h3.dll，Uber h3 v4.5.0 MinGW 编译）：经 Link 扁平拷到输出根目录，
-         H3Native 按 AppContext.BaseDirectory 查找（Godot 宿主为 .godot/mono/temp/bin/Debug）。 -->
-    <None Include="native/h3/h3.dll" Link="h3.dll" CopyToOutputDirectory="PreserveNewest" />
+    <ProjectReference Include="core/World.Simulation.csproj" />
   </ItemGroup>
 </Project>

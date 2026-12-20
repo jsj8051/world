@@ -11,8 +11,7 @@ internal enum ProfileSelectOutcome
 }
 
 /// <summary>
-/// 配置库组件之外的宿主能力：读取列表与选中项，并执行载入、保存、重命名、删除。
-/// 页面视图实现本接口，把草稿同步与编辑器回填留在页面层。
+/// 配置库组件之外的宿主能力：页面视图实现本接口，把草稿同步与编辑器回填留在页面层。
 /// </summary>
 internal interface IProfileLibraryHost
 {

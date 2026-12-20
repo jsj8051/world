@@ -1,6 +1,6 @@
 using System;
 using Godot;
-using World.Utils.H3;         // LatLng（DeterministicRandom 同在本命名空间 World.Utils）
+using World.Utils.H3;
 
 namespace World.Utils
 {
@@ -10,9 +10,8 @@ namespace World.Utils
         /// <summary>经纬 → 球面方向（乘 radius）。</summary>
         public static Vector3 LatLngToSphere(LatLng g, float radius)
         {
-            // g.Lat / g.Lng 均为弧度
             double x = Math.Cos(g.Lat) * Math.Cos(g.Lng);
-            double y = Math.Sin(g.Lat);                       // 纬度直接决定 Y（北）
+            double y = Math.Sin(g.Lat);
             double z = Math.Cos(g.Lat) * Math.Sin(g.Lng);
             return new Vector3((float)x, (float)y, (float)z) * radius;
         }

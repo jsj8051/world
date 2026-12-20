@@ -3,16 +3,19 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using World.Data;
+using World.H3Grid;
 using World.Utils;
 
 namespace World.Logic;
 
-/// <summary>每轮按显式世界轴旋转指令累积板块姿态，不积分速度、不拆物理时间子步，也不重画地表。</summary>
+/// <summary>从旋转驱动生成本轮姿态；生产入口先求大陆接触响应，同时输出材料的局部变形运动。</summary>
 public sealed class PlateMovementModule : IWorldSculptingModule<WorldSculptingState, WorldSculptingModuleOutput>
 {
 	public const string ModuleId = "plate.movement";
 	public const string PosesFact = "plate.poses";
 	readonly PlateRotation[] _rotations;
+	readonly PlateMotionSolver _response;
+	readonly PlateDrivingField _driving;
 
 	public string Id => ModuleId;
 	public IReadOnlyCollection<string> Dependencies { get; } = Array.Empty<string>();
@@ -31,6 +34,15 @@ public sealed class PlateMovementModule : IWorldSculptingModule<WorldSculptingSt
 				throw new ArgumentException($"旋转计划必须按板块 ID 连续排列：{i}", nameof(rotations));
 	}
 
+	/// <summary>生产运动用旋转计划初始化，后续继承上轮接触响应或分合后的运动。</summary>
+	internal PlateMovementModule(IEnumerable<PlateRotation> rotations, Ball ball, EvolutionSpec material,
+		SculptingSurfaceState mantleReference = null) : this(rotations)
+	{
+		var frozen = new EvolutionSpec(); material.CopyTo(frozen);
+		_response = new PlateMotionSolver(ball, frozen);
+		if (mantleReference != null) _driving = new PlateDrivingField(ball, mantleReference, _rotations, frozen);
+	}
+
 	/// <summary>从来源姿态计算本轮新姿态；旋转按世界坐标左乘，不读取旧物理 Omega。</summary>
 	public void Execute(WorldSculptingRoundData<WorldSculptingState, WorldSculptingModuleOutput> data,
 		CancellationToken cancellation)
@@ -40,19 +52,33 @@ public sealed class PlateMovementModule : IWorldSculptingModule<WorldSculptingSt
 		if (_rotations.Length > source.Plates.Count) throw new ArgumentException("旋转计划与世界板块数不一致");
 		var plates = new SculptingPlateState[source.Plates.Count];
 		var rotations = new PlateRotation[plates.Length];
+		for (int i = 0; i < rotations.Length; i++)
+			rotations[i] = source.Plates[i].RotationOverride ?? (i < _rotations.Length ? _rotations[i]
+				: throw new ArgumentException($"板块 {i} 缺少旋转计划"));
+		// 接触解给出受阻后的实际运动。自动驱动从自身的上轮值演化，避免反复衰减同一份驱动力。
+		PlateRotation[] driving = null;
+		if (_driving != null)
+		{
+			for (int i = 0; i < rotations.Length; i++)
+				rotations[i] = source.Plates[i].DrivingRotation ?? rotations[i];
+			_driving.Apply(source, rotations, cancellation);
+			driving = rotations;
+		}
+		var deformation = _response?.Solve(source, rotations, cancellation);
+		if (deformation != null) rotations = deformation.MeanRotations.ToArray();
 		for (int i = 0; i < plates.Length; i++)
 		{
 			cancellation.ThrowIfCancellationRequested();
 			SculptingPlateState plate = source.Plates[i];
-			PlateRotation move = plate.RotationOverride ?? (i < _rotations.Length ? _rotations[i]
-				: throw new ArgumentException($"板块 {i} 缺少旋转计划"));
-			rotations[i] = move;
+			PlateRotation move = rotations[i];
 			RotationD orientation = plate.IsExtinct || move.AngleRadians == 0 ? plate.Orientation
 				: RotationOps.Compose(RotationOps.FromAxisAngle(move.Axis, move.AngleRadians), plate.Orientation);
-			plates[i] = plate.WithOrientation(orientation);
+			// 仅持久化整板平均转角。局部形变由下一轮的材料、接触和载荷重新求解。
+			plates[i] = (deformation == null && _driving == null) || plate.IsExtinct ? plate.WithOrientation(orientation)
+				: plate.WithResolvedMotion(orientation, move, driving?[i]);
 		}
 		cancellation.ThrowIfCancellationRequested();
-		data.Write(new PlateMovementResult(source, data.Round, plates, rotations));
+		data.Write(new PlateMovementResult(source, data.Round, plates, rotations, deformation));
 		WorldBuildProfile.Mark(ref profile, "sculpting plate poses");
 	}
 }

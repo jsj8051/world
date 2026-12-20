@@ -5,10 +5,8 @@ using World.H3Grid;          // Ball（H3 球壳数据层）
 namespace World.Utils;
 
 /// <summary>
-/// 逐格标量场的**图平滑**：每遍把每格拉向"自身与邻居的加权混合"
-/// （<c>u ← (1−w)·自身 + w·邻居均值</c>），重复若干遍。
-///
-/// 加权混合（而不是纯邻域平均）⇒ **保住极值**：纯平均会把孤峰削掉大半。
+/// 逐格标量场的图平滑：每遍把每格拉向「自身与邻居的加权混合」（<c>u ← (1−w)·自身 + w·邻居均值</c>）。
+/// 加权而非纯邻域平均，才保得住极值：纯平均会把孤峰削掉大半。
 /// 无邻居的格（不应出现）原样保留；ping-pong 双缓冲 ⇒ 与线程调度无关，逐位确定性。
 /// </summary>
 public static class FieldBlurOps
@@ -17,11 +15,7 @@ public static class FieldBlurOps
 	/// 取它即等价于「自身与 6 个邻居做算术平均」（最常用的那档平滑）。</summary>
 	public const float NeighborMeanWeight = 6f / 7f;
 
-	/// <summary>
-	/// 就地平滑 <paramref name="field"/>。
-	/// <paramref name="weight"/> ≤ 0 或 <paramref name="passes"/> ≤ 0 ⇒ 原样返回（关断）。
-	/// </summary>
-	/// <param name="ball">球壳数据层。</param>
+	/// <summary>就地平滑 <paramref name="field"/>（<paramref name="weight"/> ≤ 0 或 <paramref name="passes"/> ≤ 0 ⇒ 原样返回）。</summary>
 	/// <param name="field">逐格场（就地改写）。</param>
 	/// <param name="weight">自身→邻居的混合权重 ∈ (0,1]；越大越平（1 = 完全取邻居均值）。</param>
 	/// <param name="passes">平滑遍数（≥ 1）。</param>

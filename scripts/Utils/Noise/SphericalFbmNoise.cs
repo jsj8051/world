@@ -4,19 +4,18 @@ using Godot;                 // Vector3（纯结构体，不需要引擎运行�
 namespace World.Utils
 {
 	// 球面 3D 噪声 + fBm（纯 C#，零引擎依赖）：连续、各向同性、无缝的起伏基场（初始地壳的陆海起伏用它铺）。
-	//
 	// 结构：Perlin 梯度噪声（整数哈希 → 12 向梯度表 → 五次 fade → 三线性插值）→ fBm 叠层
 	// （lacunarity 2 / gain 0.5，按振幅平方和的均方根归一）。Sample 普通 fBm（圆丘，≈[−1,1]）；
-	// SampleRidged 山脊 fBm（尖脊，∈[0,1]）。均值 ≈ 0、近高斯（σ ≈ 0.29，理论极值上限 1.45）。
+	// SampleRidged 山脊 fBm（尖脊，∈[0,1]）。均值 ≈ 0、近高斯（σ ≈ 0.29）。
 	//
 	// 归一化用 √Σgain² 而非 Σgain：按振幅和归一时，每加一层倍频就把全场振幅多除一次（各层峰不重合，
 	// 是均方叠加），「层数」这个旋钮会偷偷改振幅；均方根归一让振幅与层数解耦，层数只加细节。
 	//
-	// 用 3D 噪声采样单位球方向而非经纬 2D：2D 在 ±180° 经线有接缝、两极被拉伸；3D 噪声的球面切片天然无缝。
-	// 频率口径 = 基波长（km）：采样点 = 单位方向 × (WorldRadiusKm / 基波长) ⇒ 球面特征间距 ≈ 基波长，换 res 不改场。
+	// 用 3D 噪声采样单位球方向而非经纬 2D：2D 在 ±180° 经线有接缝、两极被拉伸。
+	// 频率口径 = 基波长（km）：采样点 = 单位方向 × (WorldRadiusKm / 基波长) ⇒ 换 res 不改场。
 	//
-	// 不用 Godot 的 FastNoiseLite：它是引擎类型，纯 .NET 测试宿主里构造会 access violation 崩掉整个测试进程。
-	// 确定性：晶格整数哈希 + 每倍频种子偏移，不消耗 rng、与调用顺序无关，同一方向可任意时刻重复采样。
+	// 不用 Godot 的 FastNoiseLite：引擎类型，纯 .NET 测试宿主里构造会 access violation 崩掉整个进程。
+	// 确定性：晶格整数哈希 + 每倍频种子偏移，不消耗 rng、与调用顺序无关。
 	public sealed class SphericalFbmNoise
 	{
 		/// <summary>世界半径（km）——球面上「多少 km」的唯一换算口（噪声波长、<c>SpatialScale</c> 的面积 / 距离都经它）。
@@ -116,7 +115,7 @@ namespace World.Utils
 			return values;
 		}
 
-		// ── Perlin 3D（经典 12 向梯度表） ──
+		// Perlin 3D（经典 12 向梯度表）
 
 		static float Perlin(float x, float y, float z, int seed)
 		{

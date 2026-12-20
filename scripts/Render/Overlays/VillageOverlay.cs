@@ -13,17 +13,17 @@ internal sealed partial class VillageOverlay : ScreenSpaceOverlay
 	readonly List<Vector3> _surfacePoints = new();
 	readonly List<Vector2> _screenPoints = new();
 
-	public void SetPoints(WorldFacts facts, IReadOnlyList<World.Data.Village> villages)
+	public void SetPoints(WorldFacts facts, IReadOnlyCollection<ulong> occupiedCells)
 	{
 		if (facts == null) throw new System.ArgumentNullException(nameof(facts));
-		if (villages == null) throw new System.ArgumentNullException(nameof(villages));
+		if (occupiedCells == null) throw new System.ArgumentNullException(nameof(occupiedCells));
 		_surfacePoints.Clear();
 		_screenPoints.Clear();
 		MarkDirty();
 		var ball = facts.Ball;
-		foreach (var village in villages)
+		foreach (ulong cellId in occupiedCells)
 		{
-			int index = ball.CellIndexOf(village.CellId);
+			int index = ball.CellIndexOf(cellId);
 			_surfacePoints.Add(ball.CellDirs[index] * ball.Radius);
 		}
 		QueueRedraw();
@@ -49,7 +49,6 @@ internal sealed partial class VillageOverlay : ScreenSpaceOverlay
 		var viewport = new Rect2(Vector2.Zero, ViewportSize).Grow(DotRadiusPx + 1f);
 		foreach (var surface in _surfacePoints)
 		{
-			// A 2D overlay has no depth test: reject the far hemisphere before projection.
 			if (!IsSurfaceVisible(surface, CameraTransform.Origin) || camera.IsPositionBehind(surface)) continue;
 			Vector2 point = camera.UnprojectPosition(surface);
 			if (viewport.HasPoint(point)) _screenPoints.Add(point);

@@ -1,5 +1,8 @@
 using Godot;
-using World.UI.Pages;
+using World.Application.Generation;
+using World.Application.Loading;
+using World.Data.Generation;
+using World.Infrastructure.Maps;
 
 namespace World.Tests;
 
@@ -12,18 +15,9 @@ public partial class MapSampleExport : Node
 {
 	public override void _Ready()
 	{
-		var packed = ResourceLoader.Load<PackedScene>("res://scenes/pages/GeographyEvolution/GeographyEvolutionPage.tscn");
-		if (packed == null)
-		{
-			GD.PushError("[SAMPLE] GeographyEvolutionPage 场景缺失");
-			GetTree().Quit(2);
-			return;
-		}
-
-		var world = packed.Instantiate<GeographyEvolutionView>();
-		AddChild(world);
-
-		string path = world.SaveMap();
+		var spec = WorldGenerationSpecs.Create(new GenerationConfig());
+		var map = new WorldGenerationJob().Run(spec, WorldGenerationPresets.Production, default);
+		string path = GeneratedMapStorage.Save(map, World.Infrastructure.GamePaths.GameDirectory);
 		if (string.IsNullOrEmpty(path) || !System.IO.File.Exists(World.Utils.RootRelativePath.Resolve(World.Infrastructure.GamePaths.GameDirectory, path)))
 		{
 			GD.PushError($"[SAMPLE] 导出失败：{path}");

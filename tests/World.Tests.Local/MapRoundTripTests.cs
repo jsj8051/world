@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using World.Data;
 using World.Data.Maps;
@@ -27,9 +28,23 @@ internal static class MapRoundTripTests
 
 	public static void PackageWriteReadPreservesFacts()
 	{
+		var world = StaticWorldGenerator.Generate(new World.H3Grid.Ball(2, PlanetGeometry.ProductionRadius),
+			new WorldSpec { Layout = ContinentLayout.Earthlike, Seed = 42 });
+		CheckPackage(world.Facts);
 		var sim = new WorldGenSimulation(1, PlanetGeometry.ProductionRadius);
-		LegacyWorldGeneration.RunStatic(sim, new WorldSpec());
-		WorldFacts facts = sim.Facts;
+		var spec = new WorldSpec { Seed = 42 };
+		var job = World.Application.World.SculptingInitialization.Prepare(sim, spec, default);
+		var initial = job.State.Facts;
+		Program.True(initial.SculptingRoundIndex == 0 && initial.Lakes.LakeCount == 0
+			&& initial.Rivers.MonthlyDischargeM3s.Length == 0, "第 0 轮没有历史蓄水和流量");
+		CheckPackage(initial);
+		WorldFacts facts = job.Sculpting.PrepareNext(default).Presentation.Facts;
+		Program.True(facts.Rivers.MonthlyDischargeM3s.Length == 12, "生产地图发布十二个月的流量");
+		CheckPackage(facts);
+	}
+
+	static void CheckPackage(WorldFacts facts)
+	{
 		GeographySnapshot snapshot = Capture(facts);
 		string directory = Path.Combine(Environment.CurrentDirectory, ".tmp-map-tests-" + Guid.NewGuid().ToString("N"));
 		Directory.CreateDirectory(directory);
@@ -139,6 +154,9 @@ internal static class MapRoundTripTests
 
 	static void Compare(WorldFacts expected, WorldFacts actual, int n)
 	{
+		Program.True(actual.Rivers.MonthlyDischargeM3s.Length == expected.Rivers.MonthlyDischargeM3s.Length
+			&& actual.Rivers.MonthlyDischargeM3s.SelectMany(m => m).SequenceEqual(expected.Rivers.MonthlyDischargeM3s.SelectMany(m => m)),
+			"逐月断面流量必须完整往返，旧地图保留缺列语义");
 		Program.True(actual.Ball.Res == expected.Ball.Res && actual.Ball.CellIds.Length == n, "Grid shape changed.");
 		for (int i = 0; i < n; i++)
 		{
@@ -154,6 +172,10 @@ internal static class MapRoundTripTests
 		}
 		Program.True(expected.Basins.BasinId.Length == actual.Basins.BasinId.Length, "Basin table changed.");
 		Program.True(expected.Lakes.LakeCount == actual.Lakes.LakeCount, "Lake count changed.");
+		Program.True(expected.Lakes.VolumeKm3.SequenceEqual(actual.Lakes.VolumeKm3)
+			&& expected.Lakes.OutletCell.SequenceEqual(actual.Lakes.OutletCell)
+			&& expected.WaterSystem.Next.SequenceEqual(actual.WaterSystem.Next)
+			&& expected.BiomeByCell.SequenceEqual(actual.BiomeByCell), "湖泊、水系与群系应完整往返");
 		Program.True(expected.SpatialIndex.NearestRiverCell.Length == actual.SpatialIndex.NearestRiverCell.Length,
 			"Query index shape changed.");
 	}

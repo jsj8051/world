@@ -27,6 +27,12 @@ public partial class MapCatalogPanel : VBoxContainer
 		RefreshCatalog();
 	}
 
+	/// <summary>改写主按钮文案（同一组件服务浏览与文明演化两种入口）。</summary>
+	internal void SetOpenButtonText(string text)
+	{
+		if (_open != null) _open.Text = text;
+	}
+
 	public override void _Ready()
 	{
 		_list = GetNode<ItemList>("%List");

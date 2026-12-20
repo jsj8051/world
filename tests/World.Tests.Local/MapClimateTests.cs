@@ -13,8 +13,8 @@ static class MapClimateTests
 
 	public static void RejectsOutOfRangeValues()
 	{
-		ClimateSnapshot climate = Create(cellCount: 1, monsoon: new[] { 1.01f });
-		Program.Throws(() => climate.Validate(1), "monsoon strength must be in [0,1]");
+		ClimateSnapshot climate = Create(cellCount: 1, currentStrength: new[] { 1.01f });
+		Program.Throws(() => climate.Validate(1), "ocean current strength must be in [0,1]");
 	}
 
 	public static void RejectsInvalidVectors()
@@ -34,16 +34,16 @@ static class MapClimateTests
 	}
 
 	static ClimateSnapshot Create(int cellCount, float[] monthlyPrecipitation = null,
-		float[] monsoon = null, float[] currentDirection = null, float[] precipitation = null)
+		float[] currentStrength = null, float[] currentDirection = null, float[] precipitation = null)
 	{
 		int months = 12;
 		return new ClimateSnapshot(
 			precipitation ?? new float[cellCount], monthlyPrecipitation ?? new float[months * cellCount],
 			new float[cellCount], new float[months * cellCount], new float[cellCount], new float[cellCount],
 			Ones(cellCount), Ones(months * cellCount), new float[cellCount], new int[cellCount],
-			monsoon ?? new float[cellCount], Wind(WindKind.Surface, cellCount, months),
+			Wind(WindKind.Surface, cellCount, months),
 			Wind(WindKind.Low, cellCount, months), Wind(WindKind.Free, cellCount, months),
-			currentDirection ?? new float[cellCount * 3], new float[cellCount], new float[cellCount]);
+			currentDirection ?? new float[cellCount * 3], new float[cellCount], currentStrength ?? new float[cellCount]);
 	}
 
 	static WindSetSnapshot Wind(WindKind kind, int cells, int months)

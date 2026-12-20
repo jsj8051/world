@@ -4,7 +4,7 @@ using World.Data.Generation;
 
 namespace World.Params.Generation;
 
-/// <summary>从稳定默认参数创建独立世界定义；不读取旧用户参数、不触发写盘。</summary>
+/// <summary>从稳定默认参数创建独立世界定义：不读参数档、不写盘。</summary>
 public static class GenerationConfigMapper
 {
 	public static WorldSpec CreateWorldSpec(GenerationConfig config, WorldSpec defaults)

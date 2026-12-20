@@ -1,33 +1,21 @@
 using System.Collections.Generic;
-using Godot;                 // Node / NodePath —— **仅类型与结构**，零 GD.* 调用（见下）
+using Godot;                 // Node / NodePath —— 仅类型与结构，零 GD.* 调用（见 class 注释）
 
 namespace World.Utils;
 
 /// <summary>
-/// **场景依赖解析**（装配层共用的两条口）：把"`[Export] NodePath` → 已解析且类型正确的节点"
-/// 这件事收成一处，供各管理器复用。
-///
-/// ★为什么归 `World.Utils`（2026-10-11 用户拍板"util 也放开吧，可以放 godot 依赖的工具"）：
-///   原先多个场景节点各自实现 `Require`，错误文案也各不相同。现在统一使用同一份判据。
-///
-/// ★为什么依赖必须是 `NodePath`（**实测结论**，别改成直接引用——见
-///   `docs/债务清单-架构与分层.md` 的 A-6c）：本项目的跨层依赖全都指向**另一个 packed scene 的根**
-///   （`WorldGenPlanet.tscn` / `OrbitalCamera.tscn` / `WorldView.tscn` / 两个面板场景），
-///   而 Godot 的直接节点引用导出**不跨场景边界绑定**（实测：改成直接引用后启动即 null 抛异常）。
-///   代价就是本类要照出的两类运行时错误：解析不到、类型不符。
-///
-/// ★**边界（放开 Utils 用 Godot 之后唯一要紧的那条）**：
-///   本类只做**结构性**判断（`NodePath.IsEmpty` / `GetNodeOrNull` / `GetType`），
-///   **不得**出现 `GD.*`（打印 / 报错 / 推送警告）——那是**运行期引擎调用**，
-///   在无 Godot 宿主的单测进程里是**进程级崩溃**。诊断归调用方（装配层负责"照出来"）。
+/// 场景依赖解析：把"<c>[Export] NodePath</c> → 已解析且类型正确的节点"收成一处，供各管理器复用。
+/// <para>依赖必须声明为 <c>NodePath</c>，不能改成直接节点引用：本项目跨层依赖全都指向另一个 packed scene 的根，
+/// 而 Godot 的直接引用导出不跨场景边界绑定（实测改成直接引用后启动即 null 抛异常）。</para>
+/// <para>本类只做结构性判断，不得出现 <c>GD.*</c>：那是运行期引擎调用，在无 Godot 宿主的单测进程里会进程级崩溃。
+/// 诊断归调用方（装配层负责报出来）。</para>
 /// </summary>
 public static class NodeDependency
 {
 	/// <summary>
-	/// **取一个必需依赖**：路径空 / 解析不到 / 类型不符 ⇒ 抛（启动即失败，别留到运行中途）。
-	/// <para>用法（调用点是扩展方法，无需改签名）：`Planet = Require&lt;WorldGenPlanet&gt;(PlanetPath, nameof(PlanetPath));`</para>
-	/// <para>★异常前缀自动取**宿主类型名**（`GeographyEvolutionView` / `WorldPresentation` / …）⇒ 不再靠每个管理器
-	/// 手写 `[XXXMANAGER]` 标签（原先四处各写一遍，必然漂移）。</para>
+	/// 取一个必需依赖：路径空 / 解析不到 / 类型不符 ⇒ 抛（启动即失败，别留到运行中途）。
+	/// <para>用法：<c>Planet = Require&lt;WorldGenPlanet&gt;(PlanetPath, nameof(PlanetPath));</c></para>
+	/// <para>异常前缀自动取宿主类型名，不必手写 <c>[XXXMANAGER]</c> 标签。</para>
 	/// </summary>
 	/// <param name="host">解析起点（调用它的那个管理器节点；扩展方法的 <c>this</c>）。</param>
 	/// <param name="path">在检视面板里指向目标节点的导出路径。</param>
@@ -51,8 +39,8 @@ public static class NodeDependency
 	}
 
 	/// <summary>
-	/// **编辑器侧依赖校验**（与 <see cref="Require{T}"/> 同判据，只是不抛而是攒成警告）——
-	/// 供管理器在 `_GetConfigurationWarnings()` 里汇总，做到"打开根节点就能看全整棵树的接线问题"。
+	/// 编辑器侧依赖校验：与 <see cref="Require{T}"/> 同判据，不抛而是攒成警告，
+	/// 供管理器在 <c>_GetConfigurationWarnings()</c> 里汇总，打开根节点就能看全整棵树的接线问题。
 	/// </summary>
 	/// <param name="host">校验起点（调用它的那个节点）。</param>
 	/// <param name="path">导出路径。</param>

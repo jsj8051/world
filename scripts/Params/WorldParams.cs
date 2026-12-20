@@ -11,11 +11,11 @@ using World.Data;
 namespace World.Params;
 
 /// <summary>
-/// 参数管理器：参数实例的唯一持有者、JSON 的唯一编解码处、改参数的唯一正门。实例类（不是静态、
-/// 不进场景树），由根管理器 new + <c>Reload</c> 后注入世界管理器。
-/// 加载顺序：出厂档实例值 → <c>world_params.json</c> → <c>world_params.user.json</c>（存在则整份覆盖）；
-/// 不合并字段、不逐字段校验，只有语法错 / 字段名拼错 / 类型不匹配报错（跳过该层、保留上一层值）。
-/// 档里少写字段不报错（用 spec 属性初值）⇒ 给 spec 加字段时必须同步改两个档。
+/// 参数管理器：参数实例的唯一持有者、JSON 的唯一编解码处、改参数的唯一正门；实例类，由根管理器
+/// <c>new</c> + <c>Reload</c> 后注入世界管理器。
+/// 加载顺序：出厂档实例值 → <c>world_params.json</c> → <c>world_params.user.json</c>（存在则整份覆盖，不合并字段）。
+/// 只有语法错 / 字段名拼错 / 类型不匹配报错，并跳过该层保留上一层值；档里少写字段不报错（用 spec 属性初值）
+/// ⇒ 给 spec 加字段时必须同步改两个档。
 /// </summary>
 public class WorldParams
 {
@@ -24,27 +24,25 @@ public class WorldParams
 	/// 直接改字段会得到"内存改了、文件没改"的半套状态。</summary>
 	public WorldSpec Active { get; } = new();
 
-	/// <summary>上一次加载（默认档 / 用户档读取与装配）留下的问题清单；空 = 干净。</summary>
+	/// <summary>上一次加载留下的问题清单；空 = 干净。</summary>
 	public IReadOnlyList<string> LoadProblems { get; private set; } = Array.Empty<string>();
 
 	/// <summary>上一次写盘（<see cref="Save"/>）留下的问题清单；空 = 落盘成功。</summary>
 	public IReadOnlyList<string> SaveProblems { get; private set; } = Array.Empty<string>();
 
-	/// <summary>上一次改参数（<see cref="Set"/>）的完整问题清单：含"参数名不认识 / 值解析不了"
-	/// 这类没走到写盘的失败。空 = 实例与文件都改好了。</summary>
+	/// <summary>上一次改参数的完整问题清单：含"参数名不认识 / 值解析不了"这类没走到写盘的失败。
+	/// 空 = 实例与文件都改好了。</summary>
 	public IReadOnlyList<string> LastProblems { get; private set; } = Array.Empty<string>();
 
-	/// <summary>是否已加载过一次（构造后调一次 <see cref="Reload"/> 即为真）。</summary>
 	public bool IsLoaded { get; private set; }
 
-	// ── JSON ⇄ WorldSpec（唯一的转换处）：静态纯函数不碰实例状态，文件路径见 WorldParamStore ──
+	// JSON ⇄ WorldSpec 的唯一转换处：静态纯函数不碰实例状态；文件路径见 WorldParamStore。
 
 	/// <summary>
-	/// 读写选项：缩进、中文不转义、允许注释与尾逗号、字段名拼错即报错。
-	/// 宽容度是有意的：参数档给人手改，<c>//</c> 说明与尾逗号必须能用；字段名拼错必须报错，
+	/// 宽容度是有意的：参数档给人手改，注释与尾逗号必须能用；字段名拼错必须报错，
 	/// 否则等于静默用出厂值——那是最坏的一类错。
-	/// 编码器用 <see cref="JavaScriptEncoder.Create"/> 保留 HTML 敏感字符的转义（它仍会转义反引号，
-	/// 故档里的注释用全角「」）；按属性类型读写，<c>float</c> 保持 <c>float</c> 精度。
+	/// 编码器保留 HTML 敏感字符的转义，但仍会转义反引号，故档里的注释用全角「」；
+	/// 按属性类型读写，<c>float</c> 保持 <c>float</c> 精度。
 	/// </summary>
 	public static readonly JsonSerializerOptions JsonOptions = new()
 	{
@@ -59,8 +57,8 @@ public class WorldParams
 	static bool IsSection(Type t) =>
 		t == typeof(PlateSpec) || t == typeof(TerrainSpec) || t == typeof(EvolutionSpec);
 
-	/// <summary>读成一份新实例：JSON 文本 → WorldSpec（直接反序列化，不做字段补齐）。
-	/// 解析失败 ⇒ 记问题并返回 null；段缺失记问题但实例照返（不变量由调用方检查）。</summary>
+	/// <summary>读成一份新实例（直接反序列化，不做字段补齐）。解析失败 ⇒ 记问题并返回 null；
+	/// 段缺失记问题但实例照返——不变量由调用方检查。</summary>
 	public static WorldSpec ReadJson(string json, out IReadOnlyList<string> problems)
 	{
 		var list = new List<string>();
@@ -69,8 +67,7 @@ public class WorldParams
 		return spec;
 	}
 
-	/// <summary>读进既有实例（target 的实例身份不变——"用参数就从实例用"能成立的前提）。
-	/// 解析失败 ⇒ 记问题、逐字段一个也不改。这是"反序列化只造新对象"与"就地更新同一实例"之间的适配。</summary>
+	/// <summary>读进既有实例，<paramref name="target"/> 的实例身份不变。解析失败 ⇒ 记问题、逐字段一个也不改。</summary>
 	public static bool ReadJsonInto(string json, WorldSpec target, out IReadOnlyList<string> problems)
 	{
 		var list = new List<string>();
@@ -85,7 +82,7 @@ public class WorldParams
 		return true;
 	}
 
-	/// <summary>写出：WorldSpec 实例 → JSON 文本（写用户档走这里）。失败 ⇒ 报问题并返回空串。</summary>
+	/// <summary>把实例写成 JSON 文本（写用户档走这里）；失败 ⇒ 记问题并返回空串。</summary>
 	public static string ToJson(WorldSpec spec, out IReadOnlyList<string> problems)
 	{
 		var list = new List<string>();
@@ -118,7 +115,7 @@ public class WorldParams
 				list.Add("世界定义的根节点不是对象（JSON 解析返回 null）。");
 				return null;
 			}
-			// 段是 spec 的不变量（恒非空）：正常走不到这里（缺席的段自动落回出厂值）——
+			// 段恒非空是 spec 的不变量，正常走不到这里（缺席的段自动落回出厂值）；
 			// 留着是防"有人把段改成可空 / 去掉初值"。
 			if (spec.Plate == null) list.Add($"世界定义缺 {nameof(WorldSpec.Plate)} 段（该段保持现值）。");
 			if (spec.Terrain == null) list.Add($"世界定义缺 {nameof(WorldSpec.Terrain)} 段（该段保持现值）。");
@@ -142,8 +139,6 @@ public class WorldParams
 		}
 	}
 
-	// ── 加载 / 保存 ──
-
 	/// <summary>从文件重读生效的世界定义：出厂档 → 默认档 → 用户档，就地写入 <see cref="Active"/>
 	/// （实例身份不变）。返回加载问题清单（也可从 <see cref="LoadProblems"/> 取）。
 	/// 坏档被跳过（保留上一层值）并记问题，不会把世界打成半份。</summary>
@@ -151,18 +146,18 @@ public class WorldParams
 	{
 		var list = new List<string>();
 
-		// ① 出厂档实例值 = 基底（spec 属性初值）。回出厂不用建新实例——逐字段拷进去，身份不变。
+		// 出厂档实例值 = 基底（spec 属性初值）；回出厂不建新实例，逐字段拷进去，身份不变。
 		new WorldSpec().CopyTo(Active, list);
 
-		// ② 默认档（正库"地球档"）：读不到 ⇒ 保留出厂值并记问题。
-		//   ReadJsonInto 恒被调用（哪怕文本为空）——它自己会报"文本为空"，且 out 参数一定被赋值。
+		// 默认档：读不到 ⇒ 保留出厂值并记问题。ReadJsonInto 恒被调用（哪怕文本为空）——
+		// 它自己会报"文本为空"，且 out 参数一定被赋值。
 		string presetJson = WorldParamStore.ReadPresetText(out var presetProblems);
 		list.AddRange(presetProblems);
 		if (!ReadJsonInto(presetJson, Active, out var presetCodecProblems))
 			list.Add("默认档装配失败 ⇒ 本段保留出厂档实例值（世界仍是可跑的地球档，不是全 0）。");
 		list.AddRange(presetCodecProblems);
 
-		// ③ 用户档：存在则整份覆盖；不存在是正常状态（等价"没有任何用户改动"）。
+		// 用户档：存在则整份覆盖；不存在是正常状态（等价"没有任何用户改动"）。
 		string userJson = WorldParamStore.ReadUserText(out var userProblems);
 		list.AddRange(userProblems);
 		if (userJson.Length > 0)
@@ -201,14 +196,11 @@ public class WorldParams
 		return list;
 	}
 
-	// ── 改参数（UI 的正门）──
-
 	/// <summary>
-	/// 改一个参数：<paramref name="name"/> 如 <c>"Seed"</c> / <c>"Layout"</c> / <c>"Plate.PlateCount"</c> /
-	/// <c>"Terrain.SeaLevelM"</c>，值用字符串写（UI 输入天然是文本）。
-	/// 步骤 ① 解析路径 → ② 按目标属性类型解析值 → ③ 改实例 → ④ 整份写回用户档。
-	/// 返回问题清单，空 = 实例与文件都改好：路径不认识 / 值解析不了 ⇒ 实例与文件都不动；
-	/// 实例改好但写盘失败（如导出产物里 <c>res://</c> 只读）⇒ 报"内存已改、文件没改"，不回滚内存。
+	/// 改一个参数：<paramref name="name"/> 如 <c>"Seed"</c> / <c>"Plate.PlateCount"</c> / <c>"Terrain.SeaLevelM"</c>，
+	/// 值用字符串写（UI 输入天然是文本）。返回问题清单，空 = 实例与文件都改好。
+	/// 路径不认识 / 值解析不了 ⇒ 实例与文件都不动；实例改好但写盘失败（导出产物里 <c>res://</c> 只读）
+	/// ⇒ 报"内存已改、文件没改"，不回滚内存。
 	/// </summary>
 	public IReadOnlyList<string> Set(string name, string value)
 	{
@@ -242,7 +234,7 @@ public class WorldParams
 				return list;
 			}
 		}
-		property.SetValue(target, parsed);   // ③ 就地改实例：持引用者立刻看到新值
+		property.SetValue(target, parsed);   // 就地改实例：持引用者立刻看到新值
 		SaveProblems = Save();
 		list.AddRange(SaveProblems);
 		LastProblems = list;
@@ -263,11 +255,10 @@ public class WorldParams
 		}
 	}
 
-	// ── 反射：路径 → 属性（key 清单 = spec 类型自身，不建注册表）──
+	// 反射解析参数路径：参数清单就是 spec 类型自身的公开属性，不另建注册表。
 
-	/// <summary>把 <c>"Terrain.SeaLevelM"</c> 解析成"持有者实例 + 要写的属性"（针对本实例的 <see cref="Active"/>，
-	/// 每个实例各管自己那份世界定义，不共享静态状态）。只走公开实例属性（= spec 类型自身就是参数清单），
-	/// 不认下标、不认方法。</summary>
+	/// <summary>把 <c>"Terrain.SeaLevelM"</c> 解析成"持有者实例 + 要写的属性"，针对本实例的 <see cref="Active"/>：
+	/// 每个实例各管自己那份世界定义，不共享静态状态。只认公开实例属性，不认下标、不认方法。</summary>
 	bool TryResolvePath(string name, out object target, out PropertyInfo property, out string problem)
 	{
 		target = null;
@@ -317,8 +308,7 @@ public class WorldParams
 		return false;
 	}
 
-	/// <summary>按目标属性的类型解析文本值（UI 输入是文本，落点类型由 spec 决定）：
-	/// <c>int</c> / <c>float</c> / <c>double</c> / <c>bool</c> / <c>string</c> / 枚举（名字或数字）。</summary>
+	/// <summary>按目标属性的类型解析文本值：UI 输入是文本，落点类型由 spec 决定。</summary>
 	static bool TryParseValue(PropertyInfo property, string value, out object parsed, out string problem)
 	{
 		parsed = null;

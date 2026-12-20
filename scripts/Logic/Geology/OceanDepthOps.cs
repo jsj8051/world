@@ -9,16 +9,12 @@ using World.Utils;
 namespace World.Logic;
 
 /// <summary>
-/// 海底深度算子：给洋壳格算海底深度（负值），另给岛弧成岛的附加高度；陆壳格不参与
-/// （陆面由 <see cref="TerrainManager"/> 装配）。
-/// 三条互补来源：洋中脊 / 海沟 / 岛弧吃 <see cref="TectonicInfluenceSet"/> 的通道场，
-/// 大陆架 / 大陆坡吃离岸距离。
-/// 洋中脊按到大洋张裂边界的距离当年龄（深度 ∝ √年龄，脊顶约 −143 m、最老洋底约 −287 m，
-/// 脊顶再按张裂强度隆起）；大陆架 / 大陆坡近岸 −1.6 → −9.6 m，出架后下到深海
-/// （被动边缘宽、俯冲侧窄）；岛弧（<see cref="BoundaryRole.Arc"/>）在上盘洋壳的海沟后方窄带隆起，
-/// 沿带噪声峰处再叠高度 ⇒ 抬过海面成一串岛。海沟在俯冲侧（<see cref="BoundaryRole.Slab"/>）、
-/// 平滑之后才挖（否则会被抹平）。深度只在此处钳制：上界 <see cref="TerrainSpec.OceanShallowestM"/>、
-/// 下界 <see cref="TerrainSpec.OceanDeepestM"/>。
+/// 海底深度算子：给洋壳格算海底深度（负值），另给岛弧成岛的附加高度；陆壳格不参与（陆面由 <see cref="TerrainManager"/> 装配）。
+/// 三条互补来源：洋中脊 / 海沟 / 岛弧吃 <see cref="TectonicInfluenceSet"/> 的通道场，大陆架 / 大陆坡吃离岸距离。
+/// 洋中脊按到大洋张裂边界的距离当年龄（深度 ∝ √年龄，脊顶再按张裂强度隆起）；大陆架 / 大陆坡近岸浅、出架后下到深海。
+/// 岛弧（<see cref="BoundaryRole.Arc"/>）在上盘洋壳的海沟后方窄带隆起，沿带噪声峰处再叠高度 ⇒ 抬过海面成一串岛。
+/// 海沟在俯冲侧（<see cref="BoundaryRole.Slab"/>）、平滑之后才挖（否则会被抹平）。
+/// 深度只在此处钳制：上界 <see cref="TerrainSpec.OceanShallowestM"/>、下界 <see cref="TerrainSpec.OceanDeepestM"/>。
 /// </summary>
 public static class OceanDepthOps
 {
@@ -49,7 +45,6 @@ public static class OceanDepthOps
 
 	/// <summary>构建海底场：只算洋壳格，陆壳格留 0。</summary>
 	/// <param name="land">逐格是否露出水面（陆壳且合成高度 &gt; 海面）——离岸距离的源。</param>
-	/// <param name="boundary">板块边界场（逐边运动；只读）。</param>
 	/// <param name="tectonic">逐通道构造影响场（与地图 / 陆地地形同一份）。</param>
 	public static Field Build(Ball ball, int seed, TerrainSpec spec,
 		bool[] continental, bool[] land, PlateBoundaryFields boundary, TectonicInfluenceSet tectonic)
@@ -60,8 +55,8 @@ public static class OceanDepthOps
 		=> Build(ball, seed, spec, continental, land, boundary, tectonic, null, margin);
 
 	internal static Field BuildBase(Ball ball, int seed, TerrainSpec spec, bool[] continental, bool[] land,
-		float abyssDepthM) => Build(ball, seed, spec, continental, land, PlateBoundaryFields.Empty,
-			TectonicInfluenceSet.Empty, abyssDepthM, null);
+		float abyssDepthM, ContinentalMargin margin) => Build(ball, seed, spec, continental, land, PlateBoundaryFields.Empty,
+			TectonicInfluenceSet.Empty, abyssDepthM, margin);
 
 	static Field Build(Ball ball, int seed, TerrainSpec spec, bool[] continental, bool[] land,
 		PlateBoundaryFields boundary, TectonicInfluenceSet tectonic, float? abyssDepthM, ContinentalMargin margin)
@@ -78,7 +73,7 @@ public static class OceanDepthOps
 		bool withTectonics = !abyssDepthM.HasValue;
 		int tectonicCount = withTectonics ? n : 0;
 
-		// ── 汇聚 / 洋中脊：直接取通道影响场（与地图、陆地地形同源）──
+		// 汇聚 / 洋中脊：直接取通道影响场（与地图、陆地地形同源）
 		TectonicInfluenceField subduction = tectonic.Get(TectonicChannel.Subduction);
 		TectonicInfluenceField oceanArc = tectonic.Get(TectonicChannel.OceanicArc);
 		TectonicInfluenceField ridgeField = tectonic.Get(TectonicChannel.OceanicRidge);
@@ -112,44 +107,47 @@ public static class OceanDepthOps
 			}
 		}
 
-		var coastSources = new List<int>();
-		for (int i = 0; i < n; i++)
-			if (land[i]) coastSources.Add(i);
-		var coast = DistanceFieldOps.Build(ball, coastSources, _ => 0f,
-			MathF.Max(spec.ShelfMinWidthKm, spec.ShelfMaxWidthKm) + spec.SlopeSpanKm);
+		// 初始洋底与陆面共用岸坡距离，只有独立大陆架和海沟剖面还需要离陆距离。
+		DistanceFieldOps.Field coast = default;
+		if (margin == null || withTectonics)
+		{
+			var coastSources = new List<int>();
+			for (int i = 0; i < n; i++)
+				if (land[i]) coastSources.Add(i);
+			coast = DistanceFieldOps.Build(ball, coastSources, _ => 0f,
+				MathF.Max(spec.ShelfMinWidthKm, spec.ShelfMaxWidthKm) + spec.SlopeSpanKm);
+		}
 
-		// ── 噪声场 ──
 		var seaLarge = new SphericalFbmNoise(
 			SeedDerivation.Derive(seed, SeedDerivation.Ocean_Sea), SeaLargeWavelengthKm, SeaLargeOctaves);
 		var seaFine = new SphericalFbmNoise(
 			SeedDerivation.Derive(seed, SeedDerivation.Ocean_SeaFine), SeaFineWavelengthKm, SeaFineOctaves);
 		var shelfNoise = margin == null ? new SphericalFbmNoise(
 			SeedDerivation.Derive(seed, SeedDerivation.Ocean_Shelf), ShelfNoiseWavelengthKm, ShelfNoiseOctaves) : null;
-		var beadNoise = new SphericalFbmNoise(
-			SeedDerivation.Derive(seed, SeedDerivation.Ocean_ArcBead), ArcBeadWavelengthKm, 1);
-		var isleNoise = new SphericalFbmNoise(
-			SeedDerivation.Derive(seed, SeedDerivation.Ocean_ArcIsle), ArcIsleWavelengthKm, ArcIsleOctaves);
+		var beadNoise = withTectonics ? new SphericalFbmNoise(
+			SeedDerivation.Derive(seed, SeedDerivation.Ocean_ArcBead), ArcBeadWavelengthKm, 1) : null;
+		var isleNoise = withTectonics ? new SphericalFbmNoise(
+			SeedDerivation.Derive(seed, SeedDerivation.Ocean_ArcIsle), ArcIsleWavelengthKm, ArcIsleOctaves) : null;
 
-		// ── 逐格海底剖面（只算洋壳；陆壳格保持 0）──
+		// 逐格海底剖面（只算洋壳；陆壳格保持 0）
 		var depth = new float[n];
 		var arcIsland = new float[n];
 		Parallel.For(0, n, i =>
 		{
 			if (continental[i])
 			{
-				// Smoothing reaches across the crust edge. Extend the shared join height
-				// into these unused depth cells so it has a matching boundary value.
+				// 平滑会跨壳型边界：把共用接缝高度写进这些不用的深度格，边界值才对得上。
 				if (margin != null) depth[i] = margin.JoinHeightM;
 				return;
 			}
 			Vector3 dir = dirs[i];
 
-			// ① 洋壳年龄 → 深度剖面（∝ √年龄）＋ 脊顶隆起 ＋ 深海丘陵
+			// 洋壳年龄 → 深度剖面（∝ √年龄）＋ 脊顶隆起 ＋ 深海丘陵
 			float d = abyssDepthM ?? RidgeDepth(i);
 			d += spec.AbyssHillLargeM * seaLarge.Sample(dir)
 				+ spec.AbyssHillFineM * seaFine.Sample(dir);
 
-			// ② 大陆架 / 大陆坡：离岸一段浅，出架后顺着坡下到深海
+			// 大陆架 / 大陆坡：离岸一段浅，出架后顺着坡下到深海
 			float active = withTectonics
 				? convStrength[i] * MathOps.GaussianBand(convDist[i], spec.ActiveMarginBandKm) : 0f;
 			float shelfRange = (spec.ShelfMaxWidthKm - spec.ShelfMinWidthKm) * (1f - active);
@@ -173,7 +171,7 @@ public static class OceanDepthOps
 			}
 			d = MathF.Max(d, shelf);
 
-			// ③ 上盘洋壳在海沟后方隆起，沿带的噪声峰处可抬出海面。
+			// 上盘洋壳在海沟后方隆起，沿带的噪声峰处可抬出海面。
 			if (withTectonics && convRole[i] == BoundaryRole.Arc)
 			{
 				float cs = convStrength[i];
@@ -186,7 +184,7 @@ public static class OceanDepthOps
 			depth[i] = MathF.Min(spec.OceanShallowestM, d);
 		});
 
-		// ── 先平滑海底（削距离场折线），海沟在平滑之后才挖——窄而深，不被邻域均值抹平 ──
+		// 先平滑海底（削距离场折线），海沟在平滑之后才挖——窄而深，不被邻域均值抹平
 		FieldBlurOps.Blur(ball, depth, FieldBlurOps.NeighborMeanWeight, spec.OceanSmoothPasses);
 
 		var trench = new float[tectonicCount];

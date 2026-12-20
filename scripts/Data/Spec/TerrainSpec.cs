@@ -6,14 +6,14 @@ namespace World.Data;
 /// 高度 = 陆面（基线 + 三档变化场 + 自由板偏置 + 构造项，再经分形细化与虚拟侵蚀）或海底；
 /// 陆壳的格铺陆面、洋壳的格铺海底 ⇒ 海面切过陆面，海岸线就是高度场的结果。
 /// 最终海拔 = 生成基准 × <see cref="VerticalScale"/>（水平几何不随之改变）。
-/// 本表以 <c>M</c> 结尾的高度一律是**生成基准米**（写入 HeightM 前乘 VerticalScale），
+/// 本表以 <c>M</c> 结尾的高度一律是生成基准米（写入 HeightM 前乘 VerticalScale），
 /// 以 <c>Km</c> 结尾的是物理 km；两者不同量纲，勿混用。
 /// 噪声基波长与层数、分位阈值、域扭曲层数、大陆架宽度系数、山带截断范围
 /// 等纹理尺度 / 数值手段的实现常量不进本表。
 /// </summary>
 public sealed class TerrainSpec
 {
-	// ── 海陆基准 ──
+	// 海陆基准
 
 	/// <summary>海面标高（米）：高于它才是陆（世界事实 <c>FinalLand = 高度 &gt; SeaLevelM</c>、
 	/// 水文 <c>elev ≤ SeaLevelM</c> 即海）。洋壳格铺的是海底，不由本值定深。出厂值 0。</summary>
@@ -24,7 +24,7 @@ public sealed class TerrainSpec
 	/// 只放大垂直方向，水平波长与海岸线不变。</summary>
 	public float VerticalScale { get; set; } = 20f;
 
-	// ── 陆面幅度 ──
+	// 陆面幅度
 
 	/// <summary>陆面常量基线（米）：陆壳的高度基准，它穿过海面（落负值即海底）⇒ 海岸线由它定。
 	/// 出厂值 9.6：配三档幅值，合成 σ ≈ 14.9 m ⇒ 约 1/4 的陆壳落在海面之下；基线高于 σ 之半
@@ -58,7 +58,7 @@ public sealed class TerrainSpec
 	/// 取得太大则内部仍按噪声碎开。出厂值 1,200。</summary>
 	public float FreeboardSpanKm { get; set; } = 1200f;
 
-	// ── 三档变化场：基波长（km；相隔这么久一个特征）+ 倍频层数（越细）──
+	// 三档变化场：基波长（km；相隔这么久一个特征）+ 倍频层数（越细）
 
 	/// <summary>大尺度基波长（km）——大地形起伏（大陆尺度）。出厂值 10,349。</summary>
 	public float LargeWavelengthKm { get; set; } = 10349f;
@@ -79,7 +79,7 @@ public sealed class TerrainSpec
 	/// <summary>细节层数。出厂值 2。</summary>
 	public int RegionalOctaves { get; set; } = 2;
 
-	// ── 陆面域扭曲（采样方向先被低频噪声推开，再取三档变化场）──
+	// 陆面域扭曲（采样方向先被低频噪声推开，再取三档变化场）
 
 	/// <summary>陆面 / 海岸的大尺度域扭曲幅度（km；0 = 关断）：采样方向沿切向推开再取值
 	/// ⇒ 大陆轮廓与海岸线出现弯曲的湾岬，而不是沿 Voronoi 边界的直尺状。出厂值 602。</summary>
@@ -102,7 +102,7 @@ public sealed class TerrainSpec
 	/// （须大于 <see cref="CoastWarpBandLowM"/>）。出厂值 30。</summary>
 	public float CoastWarpBandHighM { get; set; } = 30f;
 
-	// ── 构造项：山带（汇聚挤压 ⇒ 按角色分档隆起）──
+	// 构造项：山带（汇聚挤压 ⇒ 按角色分档隆起）
 
 	/// <summary>山带高度的归一目标（米）：陆壳格上构造抬升的第 99.7 百分位映射到它，
 	/// 于是山带主峰恒有这一档，不随板块速度整体大小漂移（不同 seed / 板块数之间可比）。出厂值 480。</summary>
@@ -162,7 +162,7 @@ public sealed class TerrainSpec
 	/// 在归一之前做 ⇒ 只削毛刺与段端台阶，不改峰高目标。0 = 关断。出厂值 0.20。</summary>
 	public float MountainSmoothWeight { get; set; } = 0.20f;
 
-	// ── 构造项：古老山系与丘陵（远离当代边界的残丘）──
+	// 构造项：古老山系与丘陵（远离当代边界的残丘）
 
 	/// <summary>古老山系的高度（米）：已停止抬升、只剩脊状残丘的老山带（比当代造山带矮一截）；
 	/// 加性叠在构造抬升上，不参与归一 ⇒ 老山 + 主峰可以超过 <see cref="MountainPeakM"/>。出厂值 70。</summary>
@@ -171,7 +171,7 @@ public sealed class TerrainSpec
 	/// <summary>丘陵区的高度（米）——成片的缓丘，把大陆内部从"一大块平原"里救出来。出厂值 30。</summary>
 	public float HillsHeightM { get; set; } = 30f;
 
-	// ── 构造项：大陆裂谷 ──
+	// 构造项：大陆裂谷
 
 	/// <summary>张裂带把抬升压低的强度 ∈ [0,1]（1 = 压成零）——张裂处不该跟着旁边的山一起被抬高。出厂值 0.75。</summary>
 	public float RiftSuppressStrength { get; set; } = 0.75f;
@@ -185,7 +185,7 @@ public sealed class TerrainSpec
 	/// <summary>裂谷肩部抬升（米；生成基准，随山体一起侵蚀）。出厂值 35。</summary>
 	public float RiftShoulderHeightM { get; set; } = 35f;
 
-	// ── 构造项：高原底座（山带背后的一大片平坦高地）──
+	// 构造项：高原底座（山带背后的一大片平坦高地）
 
 	/// <summary>陆×陆碰撞带背后高原的内伸距离（km）：自边界向陆内铺多远。出厂值 753。</summary>
 	public float PlateauUpperReachKm { get; set; } = 753f;
@@ -224,7 +224,7 @@ public sealed class TerrainSpec
 	/// <summary>高原的平滑遍数（削掉距离场的折线痕迹）。出厂值 1。</summary>
 	public int PlateauSmoothPasses { get; set; } = 1;
 
-	// ── 构造项：山体细化与虚拟侵蚀 ──
+	// 构造项：山体细化与虚拟侵蚀
 
 	/// <summary>山体的分形细化幅度 ∈ [0,1)：把构造抬升乘上 <c>1 + 本值 × fBm 噪声</c>
 	/// （噪声 ≈ [−1,1]、基波长 508 km），再按其均值归位 ⇒ 只改形状、不改平均幅度，把山带打散成几个山块。
@@ -257,7 +257,7 @@ public sealed class TerrainSpec
 	/// 让水系在平原上留下河谷。值过大（&gt;15 m）会切碎平原、海岸后退。出厂值 5。</summary>
 	public float PlainsIncisionM { get; set; } = 5f;
 
-	// ── 陆地分布重映射（海面以上，保号单调）──
+	// 陆地分布重映射（海面以上，保号单调）
 
 	/// <summary>hypsometric gamma：对陆地相对高度做 <c>x^本值</c>（x = 相对海面的高度 / 陆地 p99.5）。
 	/// 1 = 不改；&gt;1 ⇒ 低地更平、山地相对更高。只作用于海面以上，海岸线不动。出厂值 1.20。</summary>
@@ -267,7 +267,7 @@ public sealed class TerrainSpec
 	/// 越小峰顶越平；有效范围 0–1。出厂值 0.40。</summary>
 	public float HypsometricTailCompress { get; set; } = 0.40f;
 
-	// ── 海底：深度范围 ──
+	// 海底：深度范围
 
 	/// <summary>最浅的海（米，生成基准；最终再乘 <see cref="VerticalScale"/>）：任何海底都不会比它更浅。出厂值 −1.1。</summary>
 	public float OceanShallowestM { get; set; } = -1.1f;
@@ -275,7 +275,7 @@ public sealed class TerrainSpec
 	/// <summary>最深的海（米，生成基准下界；最终再乘 <see cref="VerticalScale"/>）：海沟的最终下限。出厂值 −558。</summary>
 	public float OceanDeepestM { get; set; } = -558f;
 
-	// ── 海底：洋中脊与洋壳年龄 ──
+	// 海底：洋中脊与洋壳年龄
 
 	/// <summary>洋中脊脊顶深度（米）。出厂值 −143.5。</summary>
 	public float RidgeCrestDepthM { get; set; } = -143.5f;
@@ -293,7 +293,7 @@ public sealed class TerrainSpec
 	/// <summary>脊顶隆起的带宽（km，高斯）。出厂值 564。</summary>
 	public float RidgeBandKm { get; set; } = 564f;
 
-	// ── 海底：深海丘陵 ──
+	// 海底：深海丘陵
 
 	/// <summary>深海丘陵：大尺度起伏幅值（米）。出厂值 15.9。</summary>
 	public float AbyssHillLargeM { get; set; } = 15.9f;
@@ -301,7 +301,7 @@ public sealed class TerrainSpec
 	/// <summary>深海丘陵：细尺度起伏幅值（米）。出厂值 4.8。</summary>
 	public float AbyssHillFineM { get; set; } = 4.8f;
 
-	// ── 海底：大陆架与大陆坡 ──
+	// 海底：大陆架与大陆坡
 
 	/// <summary>贴岸处的大陆架深度（米）。出厂值 −1.6。</summary>
 	public float ShelfShallowestM { get; set; } = -1.6f;
@@ -327,7 +327,7 @@ public sealed class TerrainSpec
 	/// <summary>汇聚（主动边缘）调制大陆架宽度的带宽（km，高斯）——此处大陆架被压窄。出厂值 922。</summary>
 	public float ActiveMarginBandKm { get; set; } = 922f;
 
-	// ── 海底：岛弧（汇聚上盘的洋壳）──
+	// 海底：岛弧（汇聚上盘的洋壳）
 
 	/// <summary>岛弧海底脊顶深度（米）。出厂值 −85。</summary>
 	public float ArcCrestDepthM { get; set; } = -85f;
@@ -345,7 +345,7 @@ public sealed class TerrainSpec
 	/// 须 &gt; −<see cref="ArcCrestDepthM"/> 才会露出水面（出厂 128 ⇒ 基准峰顶 +43 m，乘 <see cref="VerticalScale"/> 后约 +860 m）。出厂值 128。</summary>
 	public float ArcIslandPeakM { get; set; } = 128f;
 
-	// ── 海底：海沟（汇聚下盘的洋壳）──
+	// 海底：海沟（汇聚下盘的洋壳）
 
 	/// <summary>海沟基础深度（米，在平滑后的海底上再挖下去）。出厂值 170。</summary>
 	public float TrenchDepthM { get; set; } = 170f;
@@ -362,7 +362,7 @@ public sealed class TerrainSpec
 	/// <summary>离岸大于此距离（km）海沟达满深。出厂值 414。</summary>
 	public float TrenchFullCoastKm { get; set; } = 414f;
 
-	// ── 海底：平滑 ──
+	// 海底：平滑
 
 	/// <summary>海底深度的平滑遍数（削掉距离场的折线痕迹；遍数越多折痕越淡，但大陆架/海沟也越糊）。
 	/// 出厂值 6。</summary>

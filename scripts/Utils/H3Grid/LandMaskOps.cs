@@ -51,7 +51,7 @@ public static class LandMaskOps
 	}
 
 	/// <summary>
-	/// 多源 BFS **图距**（跳数）：<paramref name="source"/> 为真的格距离 0，逐跳 +1 扩散全图。
+	/// 多源 BFS 图距（跳数）：<paramref name="source"/> 为真的格距离 0，逐跳 +1 扩散全图。
 	/// 例：离海深度 = <c>HopsFrom(ball, i =&gt; !land[i])</c>（陆格 ≥ 1，海格 = 0）。
 	/// </summary>
 	public static int[] HopsFrom(Ball ball, Func<int, bool> source)
@@ -78,7 +78,7 @@ public static class LandMaskOps
 	}
 
 	/// <summary>
-	/// 连续单位方向处的海陆（折算到**最近格**的掩码；越界方向 → false）。
+	/// 连续单位方向处的海陆（折算到最近格的掩码；越界方向 → false）。
 	/// 掩码是逐格量，任何"连续点是不是陆"的判据都必须回到格粒度上问——这正是统一回读口。
 	/// </summary>
 	public static bool IsLandAt(Ball ball, bool[] land, Vector3 dir)

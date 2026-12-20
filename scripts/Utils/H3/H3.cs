@@ -1,19 +1,13 @@
-// H3.cs —— Uber H3（v4.5.0）托管门面：把 C 库 P/Invoke 收成一套对游戏 C# 友好的静态 API。
-//
-// 设计要点：
-//   * 坐标约定与 h3api.h 完全一致——LatLng 单位是【弧度】。需要度数时自行换算（1° = π/180）。
-//   * 与 C API 同名的取单元格 / 邻居 / 层级 / 压缩等方法，只是去掉了错误码返回值：
-//     出错即抛 InvalidOperationException（附 H3 的错误描述），正常路径无歧义。
-//   * 所有返回数组都已剔除 0 空槽（H3 用 0 表示"不存在"，五边形卷积时可能出现在
-//    数组任意位置，不只是尾部）。
-//
-// 既有的底层声明见 H3Native.cs；原生库本体在 native/h3/h3.dll，重编译见 native/h3/rebuild.sh。
+// H3 托管门面：把 C 库 P/Invoke 收成游戏侧静态 API（底层声明见 H3Native.cs，原生库在 native/h3/）。
+// 坐标约定与 h3api.h 一致：LatLng 单位是弧度，要度数自行换算。
+// 与 C API 同名的方法去掉了错误码返回值：出错即抛 InvalidOperationException（附 H3 错误描述）。
+// 所有返回数组已剔除 0 空槽（H3 用 0 表示"不存在"，五边形卷积时可能出现在数组任意位置）。
 
 using System;
 
 namespace World.Utils.H3
 {
-    /// <summary>经纬度坐标，单位【弧度】，与 h3api.h 的 LatLng 一致（lat=纬度, lng=经度）。</summary>
+    /// <summary>经纬度坐标，单位弧度，与 h3api.h 的 LatLng 一致（lat=纬度, lng=经度）。</summary>
     public readonly record struct LatLng(double Lat, double Lng);
 
     /// <summary>
@@ -35,8 +29,6 @@ namespace World.Utils.H3
 
         /// <summary>每级子格数固定的父→子倍数（六边形 1→7；五边形 1→6）。</summary>
         public const int ChildrenPerHex = 7;
-
-        // ================= 经纬度 ↔ 索引 =================
 
         /// <summary>求包含给定经纬度（弧度）的分辨率 res 格子索引。</summary>
         public static ulong LatLngToCell(LatLng g, int res)
@@ -62,8 +54,6 @@ namespace World.Utils.H3
             ThrowOnError(err, "CellToBoundary");
             return b.TakeVerts();
         }
-
-        // ================= 邻居 / 距离 / 路径 =================
 
         /// <summary>k-ring：距离 origin 在 k 步以内的所有格子（含自身；安全版自动绕过五边形畸变）。
         /// 注意：结果顺序无定义（C 端按哈希集合写），且穿越五边形时内部可能有 0 空槽，已整体剔除。</summary>
@@ -106,12 +96,12 @@ namespace World.Utils.H3
             return d;
         }
 
-        /// <summary>两个经纬点之间的**大圆距离**（km；H3 官方 `greatCircleDistanceKm`，球面弧长口径）。
+        /// <summary>两个经纬点之间的大圆距离（km；H3 官方 `greatCircleDistanceKm`，球面弧长口径）。
         /// 要"跨 res 语义一致的真实距离"用它，不要用 `GridDistance`（后者是拓扑步数）。</summary>
         public static double GreatCircleDistanceKm(LatLng a, LatLng b)
             => H3Native.greatCircleDistanceKm(ref a, ref b);
 
-        /// <summary>两个经纬点之间的大圆距离（**弧度**；H3 官方 `greatCircleDistanceRads`）。</summary>
+        /// <summary>两个经纬点之间的大圆距离（弧度；H3 官方 `greatCircleDistanceRads`）。</summary>
         public static double GreatCircleDistanceRads(LatLng a, LatLng b)
             => H3Native.greatCircleDistanceRads(ref a, ref b);
 
@@ -125,8 +115,6 @@ namespace World.Utils.H3
             ThrowOnError(err2, "GridPathCells");
             return buf;
         }
-
-        // ================= 层级（parent / children） =================
 
         /// <summary>求 parentRes 级的父格（parentRes 必须 ≤ 当前格子分辨率）。</summary>
         public static ulong CellToParent(ulong cell, int parentRes)
@@ -158,8 +146,6 @@ namespace World.Utils.H3
             return child;
         }
 
-        // ================= 压缩 / 解压 =================
-
         /// <summary>把整组 child 合并回它们的共同父格（输入来自同一父格时返回单个父格）。已剔除空槽。</summary>
         public static ulong[] CompactCells(ulong[] cells)
         {
@@ -183,8 +169,6 @@ namespace World.Utils.H3
             return outBuf;
         }
 
-        // ================= 索引解析（元信息） =================
-
         /// <summary>分辨率（0–15）。</summary>
         public static int GetResolution(ulong cell) => H3Native.getResolution(cell);
 
@@ -200,15 +184,12 @@ namespace World.Utils.H3
         /// <summary>格子的"分类"（Class III 为 true）。决定邻居/镜像方向语义，一般不必直接用到。</summary>
         public static bool IsResClassIII(ulong cell) => H3Native.isResClassIII(cell) != 0;
 
-        /// <summary>两格是否共边（直接相邻）。</summary>
         public static bool AreNeighborCells(ulong a, ulong b)
         {
             uint err = H3Native.areNeighborCells(a, b, out int nb);
             ThrowOnError(err, "AreNeighborCells");
             return nb != 0;
         }
-
-        // ================= 字符串 与 全局统计 =================
 
         /// <summary>把标准 15 位十六进制字符串解析成索引（如 "8928308280fffff"）。</summary>
         public static ulong StringToH3(string s)
@@ -255,8 +236,6 @@ namespace World.Utils.H3
             return buf;
         }
 
-        // ================= 面积 / 边长（分辨率定性用） =================
-
         /// <summary>某格子的精确面积（平方公里；已区别五边形/六边形）。</summary>
         public static double CellAreaKm2(ulong cell)
         {
@@ -283,8 +262,6 @@ namespace World.Utils.H3
             return len;
         }
 
-        // ================= 顶点（渲染多格共享无缝边界） =================
-
         /// <summary>格子所有顶点（六边形 6 个 / 五边形 5 个），每个是一个顶点索引（相邻格共享同一顶点 id）。</summary>
         public static ulong[] CellToVertexes(ulong cell)
         {
@@ -301,8 +278,6 @@ namespace World.Utils.H3
             ThrowOnError(err, "VertexToLatLng");
             return p;
         }
-
-        // ================= 内部工具 =================
 
         /// <summary>k-ring 理论最大格子数（含五边形畸变余量）。</summary>
         public static long MaxGridDiskSize(int k)
@@ -326,7 +301,7 @@ namespace World.Utils.H3
         }
 
         /// <summary>剔除所有 0 空槽。注意不能只删尾部：gridDisk 穿越五边形时，
-        /// 输出数组【任意位置】都可能留 0（C 端按哈希集合写入，顺序不定）——所以整体过滤。</summary>
+        /// 输出数组任意位置都可能留 0（C 端按哈希集合写入，顺序不定）——所以整体过滤。</summary>
         private static ulong[] Trim(ulong[] arr)
         {
             int count = 0;

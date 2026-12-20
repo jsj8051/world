@@ -25,7 +25,7 @@ internal sealed class PlateElevationState
 		for (int cell = 0; cell < surface.CellCount; cell++)
 		{
 			if ((cell & 1023) == 0) cancellation.ThrowIfCancellationRequested();
-			editor.Set(surface.PlateOfCell[cell], cell, surface.CrustTypes[cell], surface.HeightM[cell]);
+			editor.Set(surface.PlateOfCell[cell], cell, surface.CrustTypes[cell], surface.BaseHeightM[cell]);
 		}
 		return editor.Finish();
 	}

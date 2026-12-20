@@ -1,33 +1,19 @@
 using System;
 using System.Collections.Generic;
 using Godot;                 // 仅 Vector3 结构体（纯值类型）；测试宿主可用
-using World.H3Grid;    // Ball（H3 球壳数据层）+ BallGeoIndex（dir→cell 收口）
+using World.H3Grid;    // Ball（H3 球壳数据层）+ BallGeoIndex（dir→cell 换算）
 
 namespace World.Logic;
 
-// 世界生成空间 · Final 空间索引（#13，决策 08 v2——"Final World 空间查询基础设施"）：
-//   索引的是 **Final World 的事实**（FinalLand/FinalLandmassId 的连通结构 + 特征锚点点集），
-//   **不是任何生成器的内部状态**——本类对放置期投影、
-//   Feature 生成器、TectonicField、SurfaceResolver 零引用（ArchitectureContractTests 钉死）。
-// v1 刻意窄（决策 08 v2 §#13）：
-//   面状事实（陆块/河流）= **多源 BFS 距离场**——预计算 O(n) 一次，逐格表查询 O(1)，
-//   批量查询天然廉价（表本身就是预计算的批量结果）；
-//   点状事实（山系/火山锚点）= O(K) 暴力（数量 ~10-30，暴力即最优；KD-tree 等留到 K 上千）。
-// 距离口径 = **H3 图距（跳数）**，与 FinalDistToCoast/DistToLand 同口径；km 换算 = 跳数 ×
-//   格宽（调用方按 res 折算）。任意方向查询经 dir → H3 格 → 表（格粒度精度）。
-// 消费者（River 第二批/Settlement/Biome/道路/政治地理）只问 nearest/distance/within，
-//   不需要知道内部是 BFS 场还是暴力（API 层验收 ②）。
-// ★永久验收原则（#13 BFS label bug 的沉淀）：所有 nearest 查询必须**同时验证距离正确**
-//   与**对象身份（label）正确**——BFS 结构对而 label 错时，distance 全对但"是谁"失效
-//   （实测：河流 label 恒 0 时全部 dist 正确、NearestRiver 恒返回格 0）。现有钉子：
-//   NearestLandmass_MatchesBruteForce（label+dist 双验）/ NearestMountain_MatchesBruteForce
-//   （anchor+dist）/ NearestRiver_Behavior（identity+dist+within）。
-// ★River 2 契约（决策 08 v2 §2）：**RiverNetwork 不得依赖 FinalSpatialIndex**——
-//   基础水文拓扑由自身 flow graph 决定；SpatialIndex 只做二级操作（排序/邻近挂接/查询）。
-//   反射钉子在 ArchitectureContractTests.RiverNetwork_OnlyDependsOnFinalLayer。
-/// <summary>
-/// Final World 空间索引：陆块 / 河流的 nearest / distance / within 查询。
-/// </summary>
+// Final 空间索引：索引 Final World 的事实（陆块 / 河流），不是任何生成器的内部状态。
+// v1 刻意窄：面状事实（陆块 / 河流）用多源 BFS 距离场，O(n) 预计算一次，逐格查询 O(1)；
+// 点状事实（山系 / 火山锚点，数量 ~10–30）用 O(K) 暴力，数量上千才值得 KD-tree。
+// 距离口径 = H3 图距（跳数），与 FinalDistToCoast / DistToLand 同口径；km 换算 = 跳数 × 格宽（调用方按 res 折算）。
+// 消费者（River 第二批 / Settlement / Biome / 道路 / 政治地理）只问 nearest / distance / within。
+// 验收原则：nearest 必须同时验证距离与对象身份（label）——BFS 结构对而 label 错时 distance 全对但"是谁"失效
+// （实测河流 label 恒 0 时全部 dist 正确、NearestRiver 恒返回格 0）。钉子见 Nearest*_MatchesBruteForce /
+// NearestRiver_Behavior。
+// RiverNetwork 不得依赖本类：基础水文拓扑由自身 flow graph 决定，本类只做二级操作（排序 / 邻近挂接 / 查询）。
 public sealed class FinalSpatialIndex
 {
 	/// <summary>每格最近陆块号（含海格——海上问"最近的陆"即得；陆格 = 自身）。</summary>
@@ -90,7 +76,7 @@ public sealed class FinalSpatialIndex
 			_ball, i => (riverSet.Contains(i), i));
 	}
 
-	// ── 查询 API（验收 ②：nearest / distance / within）──
+	// 查询 API（nearest / distance / within）
 
 	/// <summary>最近陆块号（任意方向；格粒度）。</summary>
 	public int NearestLandmass(Vector3 dir) => CellAt(dir) is int i && i >= 0 ? NearestLandmassId[i] : -1;
@@ -109,7 +95,7 @@ public sealed class FinalSpatialIndex
 		DistanceToNearestRiver(dir) is int d && d >= 0 && d <= maxHops;
 
 	/// <summary>方向 → 本索引格表下标（dir → H3 格 → 全局下标；任意点查询的格粒度换算）。
-	/// ★公式收口在 `BallGeoIndex.CellAt`。</summary>
+	/// 公式统一在 `BallGeoIndex.CellAt`。</summary>
 	private int CellAt(Vector3 dir) => BallGeoIndex.CellAt(_ball, dir);
 
 	/// <summary>多源 BFS 距离场：源格带 label，等权边扩散——每格首次到达即最近源

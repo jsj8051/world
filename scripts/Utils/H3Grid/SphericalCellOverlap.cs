@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.CompilerServices;
 using System.Threading;
 using World.H3Grid;
 using World.Utils.H3;
@@ -12,6 +13,8 @@ internal sealed class SphericalCellOverlap
 {
 	internal readonly record struct Overlap(int Cell, double Area);
 
+	// 正向材料搬运和反向基底回写共享同一网格的不可变多边形，各自保留独立搜索队列。
+	static readonly ConditionalWeakTable<Ball, CellShape[]> ShapesByGrid = new();
 	readonly Ball _ball;
 	readonly CellShape[] _shapes;
 	readonly List<int> _frontier = new();
@@ -19,7 +22,7 @@ internal sealed class SphericalCellOverlap
 	// H3 cell boundaries have at most ten vertices, including face crossings.
 	const int MaxVertices = 10;
 
-	internal SphericalCellOverlap(Ball ball) : this(ball, new CellShape[ball.CellIds.Length]) { }
+	internal SphericalCellOverlap(Ball ball) : this(ball, ShapesByGrid.GetValue(ball, static grid => new CellShape[grid.CellIds.Length])) { }
 
 	SphericalCellOverlap(Ball ball, CellShape[] shapes)
 	{

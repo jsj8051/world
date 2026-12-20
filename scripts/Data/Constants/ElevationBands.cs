@@ -2,7 +2,7 @@ namespace World.Data;
 
 /// <summary>
 /// 海拔分档：把海拔归进 9 档，是判读口径，不是渲染策略（取色归 <c>ElevationMode</c>）。
-/// 档界只有这一份，文案经 <see cref="Name"/>；海拔模式现为连续灰度、不再按档取色，两者仍同序。
+/// 档界只有这一份，文案经 <see cref="Name"/>，档序与取色顺序一致。
 /// </summary>
 public static class ElevationBands
 {
@@ -11,8 +11,7 @@ public static class ElevationBands
 
 	/// <summary>
 	/// 第 i 档的上界（米，不含；末档 +∞）：海拔 &lt; 本值即归本档。
-	/// 地球尺度固定档界（−6000 / −3000 / −200 / 0 / 300 / 900 / 1800 / 3500），
-	/// 不随世界 / seed 自适应 ⇒ 跨世界可比。
+	/// 地球尺度固定档界，不随世界 / seed 自适应 ⇒ 跨世界可比。
 	/// </summary>
 	public static readonly float[] UpperBoundsM =
 	{

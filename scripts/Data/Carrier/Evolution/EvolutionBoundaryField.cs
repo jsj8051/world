@@ -18,7 +18,6 @@ public sealed class EvolutionBoundaryField
 	public IReadOnlyList<double> NormalSpeedKmPerMa => _normalSpeed;
 	/// <summary>切向相对速率（km/Ma）。</summary>
 	public IReadOnlyList<double> TangentSpeedKmPerMa => _tangentSpeed;
-	/// <summary>逐边运动类型。</summary>
 	public IReadOnlyList<EvolutionMotionKind> MotionKinds => _motionKind;
 	/// <summary>汇聚边的碰撞 / 俯冲分类。</summary>
 	public IReadOnlyList<ConvergenceKind> ConvergenceKinds => _convergenceKind;

@@ -1,0 +1,311 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using World.Application.Civilization;
+using World.Application.Layers;
+using World.Application.Pages;
+using World.Data;
+using World.Data.Civilization;
+using World.H3Grid;
+using World.Logic;
+
+namespace World.Tests;
+
+/// <summary>轻量文明演化的纯逻辑检查：承载场、确定性选址、人口增长、分裂与边界。</summary>
+static class CivilizationSimulationTests
+{
+	public static void SessionRunsWithoutPresentation()
+	{
+		Ball ball = SmallBall();
+		float[] capacity = UniformCapacity(ball, CellCapacity);
+		var automatic = new CivilizationPlayback(new CivilizationSimulation(ball, capacity, SmallRules(), 7));
+		var manual = new CivilizationSimulation(ball, capacity, SmallRules(), 7);
+		automatic.Apply(new CivilizationCommand.SetSpeed(4));
+		automatic.Apply(new CivilizationCommand.Play());
+		automatic.Elapse(0.125);
+		Program.True(!automatic.AdvanceIfDue(), "不足一回合时不能推进");
+		automatic.Elapse(0.875);
+		for (int turn = 0; turn < 4; turn++)
+		{
+			Program.True(automatic.AdvanceIfDue(), "经过的时间必须按倍率换算为回合");
+			manual.AdvanceTurn();
+		}
+		Program.True(!automatic.AdvanceIfDue(), "已结算的时间不能重复使用");
+		automatic.Apply(new CivilizationCommand.Pause());
+		automatic.Elapse(2);
+		Program.True(!automatic.AdvanceIfDue(), "暂停时不能累计回合");
+		CheckSameVillages(automatic.Capture().Snapshot, manual.Capture());
+	}
+
+	static void CheckSameVillages(CivilizationSnapshot actual, CivilizationSnapshot expected)
+	{
+		Program.True(actual.Turn == expected.Turn && actual.TotalPopulation == expected.TotalPopulation
+			&& actual.Villages.Select(v => (v.CellId, v.Population))
+				.SequenceEqual(expected.Villages.Select(v => (v.CellId, v.Population))),
+			"同种子按时间、快进与手动单步应得到相同村庄");
+	}
+
+	static CivilizationFrame WaitFor(CivilizationConnection connection, Func<CivilizationFrame, bool> condition)
+	{
+		CivilizationFrame frame = null;
+		bool done = SpinWait.SpinUntil(() =>
+		{
+			frame = connection.ReadLatest();
+			return frame.Status == EvolutionControlStatus.Faulted || condition(frame);
+		}, TimeSpan.FromSeconds(10));
+		Program.True(done && frame.Status != EvolutionControlStatus.Faulted,
+			$"后台会话未按预期完成，状态 {frame.Status}，回合 {frame.Snapshot?.Turn}，错误 {frame.Error}");
+		return frame;
+	}
+
+	public static void QueuedCommandsAndIndependentClock()
+	{
+		var world = StaticWorldGenerator.Generate(new Ball(1, PlanetGeometry.ProductionRadius), new WorldSpec());
+		using var first = new CivilizationSession(world, new CivilizationConfig());
+		using var second = new CivilizationSession(world, new CivilizationConfig());
+		var controller = new CivilizationEvolutionController(first.Connection.Post);
+		controller.Step();
+		controller.Step();
+		controller.Seek(2);
+		var rejected = WaitFor(first.Connection, frame => frame.Error != null);
+		Program.True(rejected.Snapshot.Turn == 2 && rejected.Error.Contains("当前回合"), "同一批命令必须依次处理");
+		controller.Seek(long.MaxValue);
+		var tooFar = WaitFor(first.Connection, frame => frame.Error?.Contains("超过") == true);
+		Program.True(ReferenceEquals(rejected.Snapshot, tooFar.Snapshot), "无效命令不能推进或替换快照");
+		controller.Seek(60);
+		var target = WaitFor(first.Connection, frame => frame.Snapshot?.Turn == 60);
+		Program.True(target.Status == EvolutionControlStatus.Paused && target.Error == null, "目标轮和暂停状态要一起发布");
+		for (int turn = 0; turn < 60; turn++) second.Connection.Post(new CivilizationCommand.Step());
+		CheckSameVillages(target.Snapshot, WaitFor(second.Connection, frame => frame.Snapshot?.Turn == 60).Snapshot);
+		controller.SetSpeed(4);
+		controller.Play();
+		WaitFor(first.Connection, frame => frame.Snapshot?.Turn > 60);
+		controller.Pause();
+		var paused = WaitFor(first.Connection, frame => frame.Status == EvolutionControlStatus.Paused);
+		Program.True(paused.Snapshot.Turn > 60 && second.Connection.ReadLatest().Snapshot.Turn == 60,
+			"没有页面或外部 Tick 时播放仍需独立运行，且不能推进另一会话");
+	}
+
+	public static void LongSeekCanBeInterrupted()
+	{
+		var world = StaticWorldGenerator.Generate(new Ball(1, PlanetGeometry.ProductionRadius), new WorldSpec());
+		using var session = new CivilizationSession(world, new CivilizationConfig());
+		var connection = session.Connection;
+		var controller = new CivilizationEvolutionController(connection.Post);
+		controller.Seek(int.MaxValue);
+		var progress = WaitFor(connection, frame => frame.Status == EvolutionControlStatus.Seeking && frame.Snapshot.Turn > 0);
+		controller.Pause();
+		var stopped = WaitFor(connection, frame => frame.Status == EvolutionControlStatus.Paused);
+		Program.True(stopped.Snapshot.Turn >= progress.Snapshot.Turn && stopped.Snapshot.Turn < int.MaxValue,
+			"快进应能在完整回合之间暂停");
+		controller.Step();
+		WaitFor(connection, frame => frame.Snapshot.Turn == stopped.Snapshot.Turn + 1);
+		controller.Seek(int.MaxValue);
+		WaitFor(connection, frame => frame.Status == EvolutionControlStatus.Seeking);
+		session.Dispose();
+		var final = connection.ReadLatest();
+		controller.Step();
+		using var replacement = new CivilizationSession(world, new CivilizationConfig());
+		replacement.Connection.Post(new CivilizationCommand.Step());
+		WaitFor(replacement.Connection, frame => frame.Snapshot?.Turn == 1);
+		Program.True(ReferenceEquals(final, connection.ReadLatest()), "结束会话后，旧命令和未完成的快进不能继续发布");
+	}
+
+	public static void DisplayUsesOneCompleteSnapshot()
+	{
+		var rows = new[] { new Village(1, 42, 12) };
+		var independent = new CivilizationSnapshot(0, rows);
+		rows[0] = new Village(1, 43, 99);
+		Program.True(independent.TryGetPopulation(42, out int old) && old == 12
+			&& !independent.TryGetPopulation(43, out _) && independent.Villages[0].CellId == 42,
+			"调用方修改原数组不能改变已发布的村庄");
+		Ball ball = SmallBall();
+		var simulation = new CivilizationSimulation(ball, UniformCapacity(ball, CellCapacity), SmallRules(), 7);
+		var layer = new VillageLayerSource();
+		int redraws = 0;
+		layer.Changed += () => redraws++;
+		var first = simulation.Capture();
+		var village = first.Villages[0];
+		layer.Refresh(first);
+		for (int turn = 0; turn < 5; turn++) simulation.AdvanceTurn();
+		var next = simulation.Capture();
+		Program.True(layer.TryGetPopulation(village.CellId, out int shown) && shown == village.Population
+			&& shown != next.Villages[0].Population, "点选应锁定到已显示的快照");
+		Program.True(layer.Refresh(next) && !layer.Refresh(next) && redraws == 1
+			&& layer.TryGetPopulation(village.CellId, out int updated) && updated == next.Villages[0].Population,
+			"只有人口变化时更新点选读数，圆点位置保持不变");
+		for (int turn = 0; turn < 200; turn++) simulation.AdvanceTurn();
+		layer.Refresh(simulation.Capture());
+		Program.True(redraws == 2 && layer.Current.Count > first.OccupiedCells.Count,
+			"出现新村庄需要刷新位置，旧快照保持不变");
+	}
+
+	const float CellCapacity = 1000f;
+
+	static Ball SmallBall() => new(0, 6371f);
+
+	static float[] UniformCapacity(Ball ball, float capacity)
+	{
+		var field = new float[ball.CellIds.Length];
+		Array.Fill(field, capacity);
+		return field;
+	}
+
+	static CivilizationRules SmallRules() => new()
+	{
+		InitialSettlements = 5,
+		InitialSpacingRad = 0.3,
+		MaxSettlements = 12,
+		SplitSearchHops = 2,
+	};
+
+	public static void CapacityRejectsWaterIceAndDesert()
+	{
+		Ball ball = SmallBall();
+		int cellCount = ball.CellIds.Length;
+		var land = new bool[cellCount];
+		Array.Fill(land, true);
+		var biome = new BiomeType?[cellCount];
+		Array.Fill(biome, (BiomeType?)BiomeType.HumidSubtropical);
+		var temperature = new float[cellCount];
+		Array.Fill(temperature, 14f);
+		var precipitation = new float[cellCount];
+		Array.Fill(precipitation, 1000f);
+		var distToCoast = new int[cellCount];
+		var distToRiver = new int[cellCount];
+		for (int cell = 0; cell < cellCount; cell++)
+		{
+			distToCoast[cell] = 5;
+			distToRiver[cell] = 5;
+		}
+
+		land[0] = false;
+		biome[1] = BiomeType.IceCap;
+		biome[2] = BiomeType.HotDesert;
+		temperature[3] = -20f;
+
+		float[] water = SettlementCapacityField.Build(ball, land, biome, temperature, precipitation, distToCoast, distToRiver);
+		Program.True(water[0] == 0f, "海格承载必须为 0。");
+		Program.True(water[1] == 0f, "冰原承载必须为 0。");
+		Program.True(water[2] > 0f, "沙漠承载可为正但很低。");
+		Program.True(water[2] < water[4], "沙漠承载必须低于湿润亚热带。");
+		Program.True(water[3] < water[4], "严寒格承载必须低于温带格。");
+
+		var nearWater = new int[cellCount];
+		Array.Fill(nearWater, 0);
+		float[] watered = SettlementCapacityField.Build(ball, land, biome, temperature, precipitation, nearWater, nearWater);
+		Program.True(watered[4] > water[4], "靠海/靠河的承载必须更高。");
+
+		Program.Throws(() => SettlementCapacityField.Build(ball, land, biome, temperature, precipitation,
+			new int[cellCount - 1], distToRiver), "承载场长度不一致必须拒绝。");
+	}
+
+	public static void InitialSettlementsAreDeterministic()
+	{
+		Ball ball = SmallBall();
+		float[] capacity = UniformCapacity(ball, CellCapacity);
+		var first = new CivilizationSimulation(ball, capacity, SmallRules(), 7).Capture();
+		var second = new CivilizationSimulation(ball, capacity, SmallRules(), 7).Capture();
+
+		Program.True(first.Turn == second.Turn, "同种子初始回合必须一致。");
+		Program.True(first.Villages.Count == second.Villages.Count, "同种子初始村庄数必须一致。");
+		for (int index = 0; index < first.Villages.Count; index++)
+		{
+			Program.True(first.Villages[index].CellId == second.Villages[index].CellId,
+				$"同种子第 {index} 个村庄格必须一致。");
+			Program.True(first.Villages[index].Population == second.Villages[index].Population,
+				$"同种子第 {index} 个村庄人口必须一致。");
+		}
+		Program.True(first.Villages.Count == 5, "初始村庄数应达到目标（承载充足时）。");
+	}
+
+	public static void InitialSettlementsRespectSpacingAndCapacity()
+	{
+		Ball ball = SmallBall();
+		float[] capacity = UniformCapacity(ball, CellCapacity);
+		capacity[0] = 0f;
+		var rules = SmallRules() with { InitialSettlements = 8, InitialSpacingRad = 0.5 };
+		CivilizationSnapshot snapshot = new CivilizationSimulation(ball, capacity, rules, 3).Capture();
+
+		Program.True(snapshot.Villages.Count <= 8, "初始村庄数不能超过目标。");
+		float minimumCosine = MathF.Cos(0.5f);
+		for (int left = 0; left < snapshot.Villages.Count; left++)
+		{
+			int leftCell = ball.CellIndexOf(snapshot.Villages[left].CellId);
+			Program.True(leftCell != 0, "承载为 0 的格不能成为村庄。");
+			for (int right = left + 1; right < snapshot.Villages.Count; right++)
+			{
+				int rightCell = ball.CellIndexOf(snapshot.Villages[right].CellId);
+				Program.True(ball.CellDirs[leftCell].Dot(ball.CellDirs[rightCell]) <= minimumCosine,
+					"初始村庄之间必须满足最小间距。");
+			}
+		}
+	}
+
+	public static void GrowthAndSplitStayBounded()
+	{
+		Ball ball = SmallBall();
+		float[] capacity = UniformCapacity(ball, CellCapacity);
+		var rules = new CivilizationRules
+		{
+			InitialSettlements = 1,
+			InitialSpacingRad = 0.6,
+			InitialPopulation = 10f,
+			GrowthRate = 0.5f,
+			SplitPopulationFraction = 0.5f,
+			SplitPopulationShare = 0.25f,
+			MaxSettlements = 40,
+			SplitSearchHops = 2,
+		};
+		var simulation = new CivilizationSimulation(ball, capacity, rules, 11);
+		for (int turn = 0; turn < 40; turn++) simulation.AdvanceTurn();
+		CivilizationSnapshot snapshot = simulation.Capture();
+
+		Program.True(snapshot.Turn == 40, "回合号必须随推进累加。");
+		Program.True(snapshot.Villages.Count > 1, "人口超载必须分裂出新村庄。");
+		Program.True(snapshot.Villages.Count <= rules.MaxSettlements, "村庄数不能超过上限。");
+		Program.True(snapshot.TotalPopulation > 10, "总人口必须增长。");
+
+		var cells = new HashSet<ulong>();
+		foreach (Village village in snapshot.Villages)
+		{
+			Program.True(cells.Add(village.CellId), "一个格只能有一个村庄。");
+			int cell = ball.CellIndexOf(village.CellId);
+			Program.True(village.Population <= capacity[cell] + 1f, "村庄人口不能超过承载。");
+		}
+
+		ulong firstCell = snapshot.Villages[0].CellId;
+		Program.True(snapshot.TryGetPopulation(firstCell, out int population), "已占据格必须能查到人口。");
+		Program.True(population == snapshot.Villages[0].Population, "查到的村庄人口必须与快照一致。");
+		Program.True(!snapshot.TryGetPopulation(0, out _), "无效格必须查不到人口。");
+	}
+
+	public static void RulesRejectInvalidValues()
+	{
+		Program.Throws(() => new CivilizationRules { InitialSettlements = 0 }.Validate(), "初始村庄数必须为正。");
+		Program.Throws(() => new CivilizationRules { InitialSpacingRad = 0 }.Validate(), "初始间距必须为正。");
+		Program.Throws(() => new CivilizationRules { GrowthRate = 0 }.Validate(), "增长率必须为正。");
+		Program.Throws(() => new CivilizationRules { SplitPopulationFraction = 1 }.Validate(), "分裂门槛必须小于 1。");
+		Program.Throws(() => new CivilizationRules { InitialSettlements = 10, MaxSettlements = 5 }.Validate(),
+			"上限不能小于初始村庄数。");
+	}
+
+	public static void SnapshotRejectsInvalidRows()
+	{
+		Program.Throws(() => new CivilizationSnapshot(-1, Array.Empty<Village>()), "回合号不能为负。");
+		Program.Throws(() => new CivilizationSnapshot(0, null), "村庄表不能为空引用。");
+		Program.Throws(() => new CivilizationSnapshot(0, new Village[] { null }), "村庄表不能含空项。");
+		Program.Throws(() => new Village(0, 42), "村庄 Id 必须为正。");
+		Program.Throws(() => new Village(1, 0), "村庄格必须非零。");
+		Program.Throws(() => new Village(1, 42, -1), "村庄人口不能为负。");
+
+		var snapshot = new CivilizationSnapshot(3, new[]
+		{
+			new Village(1, 42, 120),
+			new Village(2, 43, 30),
+		});
+		Program.True(snapshot.Turn == 3 && snapshot.Villages.Count == 2 && snapshot.TotalPopulation == 150,
+			"快照必须汇总人口与村庄表。");
+	}
+}

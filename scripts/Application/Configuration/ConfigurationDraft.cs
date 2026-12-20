@@ -2,7 +2,6 @@ using System;
 
 namespace World.Application.Configuration;
 
-/// <summary>领域配置行为策略：提供配置默认值、复制、校验与相等判断。</summary>
 internal interface IConfigurationStrategy<TConfig> where TConfig : class
 {
 	TConfig CreateDefault();

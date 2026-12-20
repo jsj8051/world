@@ -8,17 +8,10 @@ namespace World.Render;
 
 /// <summary>
 /// 洋流（气候）：海格的冷暖 / 强度 / 方向；陆地灰显。
-///
 /// 数据源 = <c>Facts.OceanCurrentWarmth</c> / <c>OceanCurrentStrength</c> / <c>OceanCurrentDirection</c>。
-/// 参数行 = 冷暖（发散色带）/ 强度（顺序色带）/ 方向（罗盘色环）——同一份事实的三种判读口径，
-/// 不是三套数据。固定物理域，禁止 min-max 自动拉伸。
-///
-/// @example
-/// <code>
-/// var mode = new OceanCurrentMode(sim);
-/// mode.SetParameter(0);                 // 冷暖：蓝 = 寒流、红 = 暖流
-/// Color c = mode.CellColorAt(i);
-/// </code>
+/// 参数行 = 冷暖（发散色带）/ 强度（顺序色带）/ 方向（罗盘色环）/ 粒子——同一份事实的四种判读口径，
+/// 不是四套数据。
+/// <para>固定物理域，禁止 min-max 自动拉伸。</para>
 /// </summary>
 public sealed class OceanCurrentMode : MapMode
 {
@@ -53,7 +46,7 @@ public sealed class OceanCurrentMode : MapMode
 		var facts = _p.Facts;
 		if (facts.FinalLand[i]) return _view == 3 ? ParticleLandColor : LandColor;
 
-		// 粒子档：**单一深海蓝**作底（不能按强度分档——那会在海面上画出纬度同心带），
+		// 粒子档：单一深海蓝作底（不能按强度分档——那会在海面上画出纬度同心带），
 		// 亮度留给加法混合的粒子自己去叠。
 		if (_view == 3) return ParticleSeaColor;
 
@@ -71,7 +64,7 @@ public sealed class OceanCurrentMode : MapMode
 	public static readonly Color LandColor = new(0.30f, 0.29f, 0.27f);
 
 	// 粒子档底图：海 = 单一深蓝、陆 = 淡沙。
-	// 海面必须**一色**：按强度分两档会在球面上画出同心纬度带（2026-10-23 实机截图暴露）。
+	// 海面必须一色：按强度分两档会在球面上画出同心纬度带（实机截图暴露）。
 	static readonly Color ParticleSeaColor = new(0.05f, 0.10f, 0.24f);
 	static readonly Color ParticleLandColor = new(0.55f, 0.52f, 0.44f);
 

@@ -4,13 +4,11 @@ using World.H3Grid;               // Ball
 namespace World.Logic;
 
 /// <summary>
-/// **④ 空间索引阶段**（SpatialIndex）：世界事实的 nearest / distance / within 查询基础设施。
-///
-/// 排在最后：索引要吃水文产物（河格集合），故必须在 ③ 之后建。输入 = 世界事实 + 河格。
+/// ④ 空间索引阶段：世界事实的 nearest / distance / within 查询基础设施。
+/// <para>必须排在最后：索引要吃水文产物（河格集合）。输入 = 世界事实 + 河格。</para>
 /// </summary>
 public sealed class IndexPipeline
 {
-	/// <summary>世界事实的空间索引（#13 v1）。</summary>
 	public FinalSpatialIndex Index { get; private set; }
 
 	/// <summary>导入地图：直接装配已保存的查询索引（不重跑 BFS）。</summary>

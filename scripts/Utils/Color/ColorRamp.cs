@@ -3,20 +3,16 @@ using System;
 
 namespace World.Utils;
 
-/// <summary>连续色带通用工具（2026-08-31 迁入 World.Utils——通用算法之家；业务色带定义
-/// 内聚各归属处（2026-10-09 校正）：海拔色带在 `ElevationMode`、温度色带在 `TemperatureMode`、
-/// 降水色带在 `PrecipitationMode`——**色带归消费它的地图模式**；本类只含采样与图例算法，不含业务色。
-/// ★`World.Domain.BiomeColors` 已随 `World.Domain` 解散而删除（原三条旧名 ElevationLayer /
-///   PrecipitationLayer / BiomeColors.TempStops 均已不存在）。</summary>
+/// <summary>连续色带通用工具：只含采样与图例算法，不含业务色。
+/// 业务色带归消费它的地图模式——海拔在 `ElevationMode`、温度在 `TemperatureMode`、降水在 `PrecipitationMode`。</summary>
 public static class ColorRamp
 {
     /// <summary>连续色带停点（坐标=物理域：海拔米 / 温度°C / 降水归一化 0..1）。
-    /// 改色带 = 增删/改这里：同位置双停点 = 硬台阶（无渐变），异位置 = 渐变。</summary>
+    /// 同位置双停点 = 硬台阶（无渐变），异位置 = 渐变。</summary>
     public readonly record struct ColorStop(float Pos, Color C);
 
-    /// <summary>连续色带采样（线性）：v 在停点间线性插值；越界 clamp 到两端色；【同位置双停点 = 硬台阶】
-    /// （海拔 -200m 深海→浅海、0m 浅海→沙 的台阶由两对同位置停点实现，无渐变）。
-    /// ⚠️ 停点必须按 Pos 升序且 ≥2 个；段内插值逐点线性。</summary>
+    /// <summary>连续色带采样（线性）：v 在停点间线性插值；越界 clamp 到两端色；同位置双停点 = 硬台阶。
+    /// 停点必须按 Pos 升序且 ≥2 个。</summary>
     public static Color RampSample(ColorStop[] stops, float v)
     {
         if (v < stops[0].Pos) return stops[0].C;
@@ -31,13 +27,12 @@ public static class ColorRamp
                 return a.C.Lerp(b.C, (v - a.Pos) / span);
             }
         }
-        return stops[^1].C;   // ≥ 末停点 → 末色
+        return stops[^1].C;
     }
 
-    /// <summary>连续色带采样（三次平滑——Catmull-Rom，即三次贝塞尔形式；2026-08-31 用户指定
-    /// 海拔色带用三次贝塞尔过渡）：段内用相邻 4 停点做三次插值（段端颜色严格经过停点色，
-    /// 段间切线连续），RGB 分量各自插值并 clamp [0,1]；越界/同位置台阶行为与 RampSample 一致。
-    /// ⚠️ 相同输入下与 RampSample 的逐点值不同（平滑 ≠ 线性）——选哪种按色带语义定。</summary>
+    /// <summary>连续色带采样（三次平滑，Catmull-Rom）：段内用相邻 4 停点做三次插值，
+    /// 段端严格经过停点色、段间切线连续，RGB 分量各自插值并 clamp [0,1]；越界与同位置台阶行为同 RampSample。
+    /// 相同输入下与线性采样逐点值不同——选哪种按色带语义定。</summary>
     public static Color RampSampleSmooth(ColorStop[] stops, float v)
     {
         if (v < stops[0].Pos) return stops[0].C;
@@ -57,11 +52,10 @@ public static class ColorRamp
                 return CatmullRom(p0, p1, p2, p3, t);
             }
         }
-        return stops[^1].C;   // ≥ 末停点 → 末色
+        return stops[^1].C;
     }
 
-    /// <summary>Catmull-Rom 三次插值（RGBA 逐分量；clamp [0,1] 防控制点外推越界——首尾段
-    /// 会因 p0/p3 折边产生轻微外推，clamp 保证合法颜色）。</summary>
+    /// <summary>Catmull-Rom 三次插值（RGBA 逐分量）。clamp [0,1]：首尾段因 p0/p3 折边会轻微外推。</summary>
     private static Color CatmullRom(Color p0, Color p1, Color p2, Color p3, float t)
     {
         float t2 = t * t;

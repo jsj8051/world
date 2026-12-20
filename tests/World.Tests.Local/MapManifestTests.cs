@@ -20,8 +20,10 @@ internal static class MapManifestTests
 
 	public static void ManifestRejectsUnsupportedVersion()
 	{
-		var exception = Capture(() => Create(version: 2));
+		var exception = Capture(() => Create(version: GeographyManifest.CurrentSchemaVersion + 1));
 		Program.True(exception.Issue.Code == MapIssueCode.UnsupportedVersion, "Version mismatch should have a typed issue.");
+		var legacy = Capture(() => Create(version: 1));
+		Program.True(legacy.Issue.Code == MapIssueCode.UnsupportedVersion, "Legacy schema 1 maps must be rejected without migration.");
 	}
 
 	public static void DescriptorCopiesShapeAndChecksByteLength()
@@ -52,7 +54,7 @@ internal static class MapManifestTests
 	public static void ProbeRequiresIssueForUnsupportedResults()
 	{
 		Program.Throws(() => new MapProbeResult(MapProbeStatus.Unsupported, null, null,
-			GeographyManifest.CurrentFormat, 2, null), "Unsupported results require an issue.");
+			GeographyManifest.CurrentFormat, GeographyManifest.CurrentSchemaVersion, null), "Unsupported results require an issue.");
 	}
 
 	static GeographyManifest Create(string format = GeographyManifest.CurrentFormat, int version = GeographyManifest.CurrentSchemaVersion,

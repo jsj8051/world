@@ -13,6 +13,7 @@ public sealed class WorldSculptingState
 	public IReadOnlyList<SculptingPlateState> Plates { get; }
 	public SculptingSurfaceState Surface { get; }
 	internal PlateElevationState PlateElevations { get; }
+	internal SculptingModuleStates ModuleStates { get; }
 
 	/// <summary>建立持久状态；板块按 ID 连续排列，表长必须与地表采样姿态一致。轮号由 session 管理。</summary>
 	/// <example><code>var state = new WorldSculptingState(id, 4, radius, plates, surface);</code></example>
@@ -23,7 +24,8 @@ public sealed class WorldSculptingState
 	}
 
 	internal WorldSculptingState(Guid worldId, int h3Resolution, double radius,
-		IEnumerable<SculptingPlateState> plates, SculptingSurfaceState surface, PlateElevationState plateElevations)
+		IEnumerable<SculptingPlateState> plates, SculptingSurfaceState surface, PlateElevationState plateElevations,
+		SculptingModuleStates moduleStates = null)
 	{
 		if (worldId == Guid.Empty) throw new ArgumentException("世界身份不能为空", nameof(worldId));
 		if (h3Resolution is < 0 or > 15) throw new ArgumentOutOfRangeException(nameof(h3Resolution));
@@ -47,5 +49,6 @@ public sealed class WorldSculptingState
 		Radius = radius;
 		Plates = Array.AsReadOnly(copy);
 		PlateElevations = plateElevations;
+		ModuleStates = moduleStates ?? SculptingModuleStates.Empty;
 	}
 }

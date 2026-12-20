@@ -32,8 +32,8 @@ static class WorldSmoke
 		int n = facts.TemperatureC.Length;
 
 		float tMin = float.MaxValue, tMax = float.MinValue, tSum = 0f;
-		float pSum = 0f, pMax = 0f, monsoonPeak = 0f;
-		int flowing = 0, monsoonLand = 0, monsoonStrong = 0;
+		float pSum = 0f, pMax = 0f;
+		int flowing = 0;
 
 		for (int i = 0; i < n; i++)
 		{
@@ -43,12 +43,6 @@ static class WorldSmoke
 			tMax = MathF.Max(tMax, t);
 			pSum += facts.PrecipitationMm[i];
 			pMax = MathF.Max(pMax, facts.PrecipitationMm[i]);
-			monsoonPeak = MathF.Max(monsoonPeak, facts.MonsoonStrength[i]);
-			if (facts.FinalLand[i])
-			{
-				monsoonLand++;
-				if (facts.MonsoonStrength[i] > 0.2f) monsoonStrong++;
-			}
 			if (facts.OceanCurrentStrength[i] > 0.31f) flowing++;
 		}
 
@@ -58,7 +52,6 @@ static class WorldSmoke
 		Console.WriteLine($"wind mean|c| surface={MeanAnnualSpeed(facts, WindKind.Surface):F2}"
 			+ $" low={MeanAnnualSpeed(facts, WindKind.Low):F2}"
 			+ $" free={MeanAnnualSpeed(facts, WindKind.Free):F2}");
-		Console.WriteLine($"monsoon land>0.2 = {monsoonStrong} / {monsoonLand}  peak={monsoonPeak:F2}");
 		double windHash = 0;
 		for (int i = 0; i < n; i++)
 			windHash += (i + 1) * (facts.Wind.Surface.Annual[i].X
@@ -86,12 +79,12 @@ static class WorldSmoke
 			throw new Exception("气候场出现 NaN/Inf");
 	}
 
-	/// <summary>把逐格读数按 `CSV ` 前缀打到 stdout（lat, lon, 年均温, 1月, 7月, 陆格, 年降水）。
+	/// <summary>把逐格读数按 `CSV ` 前缀打到 stdout（lat, lon, 年均温, 1月温, 7月温, 陆格, 年降水）。
 	/// DSH 沙箱下子进程可能不能写文件，所以由外部（shell）接管落盘。</summary>
 	static void PrintCsv(WorldGenSimulation sim)
 	{
 		var facts = sim.Facts;
-		Console.WriteLine("CSV lat,lon,t_ann,land,precip,cx,cy,cz,warmth,strength,wsurf,p_jan,p_jul,parent,w_jun");
+		Console.WriteLine("CSV lat,lon,t_ann,t_jan,t_jul,land,precip,cx,cy,cz,warmth,strength,wsurf,p_jan,p_jul,parent,w_jun");
 		var parentIndex = new System.Collections.Generic.Dictionary<ulong, int>();
 		var parentOf = new int[facts.Ball.CellIds.Length];
 		if (facts.Ball.Res > 2)
@@ -114,6 +107,7 @@ static class WorldSmoke
 			float lon = MathF.Atan2(d.Z, d.X) * 180f / MathF.PI;
 			var c = facts.OceanCurrentDirection[i];
 			Console.WriteLine($"CSV {lat:F3},{lon:F3},{facts.TemperatureC[i]:F2},"
+				+ $"{facts.TemperatureMonthlyC[0][i]:F2},{facts.TemperatureMonthlyC[6][i]:F2},"
 				+ $"{(facts.FinalLand[i] ? 1 : 0)},{facts.PrecipitationMm[i]:F0},"
 				+ $"{c.X:F4},{c.Y:F4},{c.Z:F4},{facts.OceanCurrentWarmth[i]:F3},{facts.OceanCurrentStrength[i]:F3},"
 				+ $"{facts.Wind.Surface.AnnualSpeed[i]:F4},{facts.PressureMonthlyHpa[0][i]:F2},"

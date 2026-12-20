@@ -5,8 +5,8 @@ using World.Data;
 namespace World.Logic;
 
 /// <summary>
-/// 逐边构造来源分类：每条活动边在**产生构造响应的那一侧**产出一个 <see cref="TectonicSource"/>。
-/// 通道由运动类型与**该侧格的壳型**决定；上下盘规则与 <see cref="PlateBoundaryOps.Overrides"/> 相同。
+/// 逐边构造来源分类：每条活动边在产生构造响应的那一侧产出一个 <see cref="TectonicSource"/>。
+/// 通道由运动类型与该侧格的壳型决定；上下盘规则与 <see cref="PlateBoundaryOps.Overrides"/> 相同。
 /// </summary>
 public static class TectonicSourceOps
 {

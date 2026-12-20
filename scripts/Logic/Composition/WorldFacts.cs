@@ -21,8 +21,6 @@ public sealed class WorldFacts
 	/// <summary>球壳数据层（所有逐格数组的下标就是它的 <c>CellIds</c> 序）。</summary>
 	public Ball Ball { get; }
 
-	// ── ⓪ 板块 ──
-
 	/// <summary>逐格板块号（全球覆盖，格恒有归属）。</summary>
 	public int[] PlateOfCell { get; }
 
@@ -59,8 +57,6 @@ public sealed class WorldFacts
 	/// <summary>逐通道构造影响场（地形与地图共用）。</summary>
 	public TectonicInfluenceSet Tectonic { get; }
 
-	// ── ① 地形 ──
-
 	/// <summary>逐格最终海拔（米）。</summary>
 	public float[] HeightM { get; }
 
@@ -83,8 +79,6 @@ public sealed class WorldFacts
 
 	/// <summary>海格离岸跳数（陆格 = 0）。</summary>
 	public int[] FinalDistToLand { get; }
-
-	// ── ② 气候 ──
 
 	/// <summary>逐格年降水（mm/年；= Σ 12 月）。</summary>
 	public float[] PrecipitationMm { get; }
@@ -119,9 +113,6 @@ public sealed class WorldFacts
 	/// <summary>地面、低空和自由风，各含逐月场与年合成。</summary>
 	public WindField Wind { get; }
 
-	/// <summary>季风强度 ∈ [0,1]。</summary>
-	public float[] MonsoonStrength { get; }
-
 	/// <summary>洋流方向（单位切向量；陆地 / 涡旋中心为零）。</summary>
 	public Vector3[] OceanCurrentDirection { get; }
 
@@ -131,7 +122,7 @@ public sealed class WorldFacts
 	/// <summary>洋流强度 ∈ [0,1]（0 = 陆地 / 无流）。</summary>
 	public float[] OceanCurrentStrength { get; }
 
-	// ── ③ 水文（多字段的图/状态对象按其自身取数，不在此逐字段展开）──
+	// ③ 水文：多字段的图 / 状态对象按其自身取数，不在此逐字段展开。
 
 	/// <summary>河网（汇流 / 河格）。</summary>
 	public RiverNetwork Rivers { get; }
@@ -150,8 +141,6 @@ public sealed class WorldFacts
 
 	/// <summary>水系拓扑（组合层）。</summary>
 	public WaterTopology WaterSystem { get; }
-
-	// ── ④ 空间索引 ──
 
 	/// <summary>世界事实的 nearest / distance 查询基础设施。</summary>
 	public FinalSpatialIndex SpatialIndex { get; }
@@ -213,8 +202,6 @@ public sealed class WorldFacts
 		if (Wind.MonthCount != TemperatureMonthlyC.Length)
 			throw new InvalidOperationException(
 				$"世界事实 Wind 月数 {Wind.MonthCount} ≠ 温度月数 {TemperatureMonthlyC.Length}");
-
-		MonsoonStrength = Aligned(climate.MonsoonStrength, n, nameof(MonsoonStrength));
 
 		var ocean = Present(climate.OceanCurrents, "洋流场");
 		OceanCurrentDirection = Aligned(ocean.Direction, n, nameof(OceanCurrentDirection));

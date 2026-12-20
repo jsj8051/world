@@ -6,15 +6,11 @@ using World.Utils.H3;
 
 namespace World.Logic;
 
-// 世界生成空间 · 离散化层（决策原典 §四/§五）：逐点标量函数 → H3 逐格数组。
-//   六边形只是采样结果——本类是「连续世界」与「H3 世界」之间唯一的桥；
-//   函数本身不知道 H3 存在 ⇒ 换分辨率/res 升级不需要动任何生成算法（原典 §八/§九 的解耦）。
-// 多点采样（原典 §五）：格心 + 该格 6 角点（H3 CellToVertexes），加权平均——
-//   防止"格心恰好落在山脊上 ⇒ 单格突兀跳变"；角点方向由 Ball.Vertices.Positions 归一化（同球半径尺度）。
-// 确定性：采样点集由格 id 决定（与线程/次序无关）；加权平均按固定顺序累加（心 → 角点升序）。
-/// <summary>
-/// H3 地形采样器：把逐点标量函数离散化到 Ball 的逐格数组（顺序与 CellDirs 对齐）。
-/// </summary>
+// 离散化层：逐点标量函数 → H3 逐格数组，是连续世界与 H3 世界之间唯一的桥；
+// 函数本身不知道 H3 存在 ⇒ 换分辨率不需要动任何生成算法。
+// 多点采样 = 格心 + 该格 6 角点（H3 CellToVertexes）加权平均：防止"格心恰好落在山脊上 ⇒ 单格突兀跳变"；
+// 角点方向由 Ball.Vertices.Positions 归一化（同球半径尺度）。
+// 确定性：采样点集由格 id 决定（与线程 / 次序无关）；加权平均按固定顺序累加（心 → 角点升序）。
 public sealed class H3TerrainSampler
 {
 	/// <summary>采样模式：单点（格心） / 多点（格心 + 角点加权平均）。</summary>
@@ -38,19 +34,17 @@ public sealed class H3TerrainSampler
 		int n = dirs.Length;
 		var elev = new float[n];
 
-		// ★并行纪律（2026-10-07 启动优化②）：函数求值 = 纯函数（SphericalFbmNoise 零可变状态），
-		//   逐格/逐顶点只写**自己的下标** ⇒ Parallel.For 结果与线程调度无关（逐位确定性保持）。
+		// 函数求值 = 纯函数（SphericalFbmNoise 零可变状态），逐格 / 逐顶点只写自己的下标
+		// ⇒ Parallel.For 结果与线程调度无关（逐位确定性保持）。
 		if (mode == Mode.CenterOnly || CenterWeight >= 1f)
 		{
 			Parallel.For(0, n, i => elev[i] = field(dirs[i]));
 			return elev;
 		}
 
-		// ★角点采样缓存（2026-10-07 启动优化①，用户拍板方案①）：每个顶点被 3 个格共享，
-		//   按 Ball 全局唯一顶点表缓存角点采样值 ⇒ 求值次数从 ~7n 降到 ~3n
-		//   （格心 n + 唯一角点 ~2n）。**纯记忆化**：同一顶点同一输入方向 ⇒ 逐位同结果；
-		//   累加顺序不变（心 → 角点 vids 序），权重仍在使用点现场乘（五边形格 cornerW 不同）。
-		//   两阶段并行：先并行采全部唯一顶点（每顶点恰好一次，无竞态），再并行逐格累加。
+		// 角点缓存：每个顶点被 3 个格共享，按 Ball 全局唯一顶点表记忆化 ⇒ 求值次数从 ~7n 降到 ~3n
+		// （格心 n + 唯一角点 ~2n）；同一顶点同一输入 ⇒ 逐位同结果，累加顺序不变，权重仍在使用点现场乘。
+		// 两阶段并行：先并行采全部唯一顶点（每顶点恰好一次，无竞态），再并行逐格累加。
 		var cornerVal = new float[_ball.Vertices.Count];
 		var vertices = _ball.Vertices;                       // 顶点侧整体（id 表 + 坐标 + 反查同属它）
 		Parallel.For(0, cornerVal.Length, v =>

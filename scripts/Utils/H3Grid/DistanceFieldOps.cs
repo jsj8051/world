@@ -102,6 +102,22 @@ public static class DistanceFieldOps
 		return new Field(field.DistKm, strength, field.SeedId);
 	}
 
+	/// <summary>从布尔分区交界边的中点向各自一侧传播球面距离。全域同值时无交界，返回 null。</summary>
+	internal static float[] BoundaryDistanceKm(Ball ball, bool[] mask, double capKm)
+	{
+		var seeds = new List<Seed>();
+		for (int cell = 0; cell < mask.Length; cell++)
+		{
+			double distance = double.PositiveInfinity;
+			foreach (int neighbor in ball.CellNeighbors[cell])
+				if (mask[cell] != mask[neighbor])
+					distance = Math.Min(distance, .5 * SpatialScale.DistanceKm(ball.CellDirs[cell], ball.CellDirs[neighbor]));
+			if (double.IsFinite(distance)) seeds.Add(new Seed(cell, cell, distance));
+		}
+		if (seeds.Count == 0) return null;
+		return BuildSeeds(ball, seeds, capKm, (from, to) => mask[from] == mask[to]).DistKm;
+	}
+
 	/// <summary>带编号的多源 Dijkstra（球壳入口）。同格多源取更短起始距离，等距取更小编号。</summary>
 	public static SeedField BuildSeeds(Ball ball, IReadOnlyList<Seed> seeds, double capKm,
 		Func<int, int, bool> passable = null)

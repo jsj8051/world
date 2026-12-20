@@ -28,7 +28,6 @@ public static class LandFieldOps
 	}
 
 	/// <summary>铺陆面基底（只写陆壳格；非陆壳格留 0）。</summary>
-	/// <param name="continental">逐格是否陆壳。</param>
 	/// <param name="baseM">陆面基线（米；已按布局档调整过）。</param>
 	public static Field Build(Ball ball, int seed, TerrainSpec spec, bool[] continental, float baseM)
 		=> Build(ball, seed, spec, continental, baseM, null, null);

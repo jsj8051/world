@@ -5,7 +5,6 @@ using World.Utils;
 namespace World.Application.Storage;
 
 /// <summary>从游戏根目录下的相对路径读取调用方指定的数据类型。</summary>
-/// <typeparam name="TData">由注入的文件存储实现读取的数据类型。</typeparam>
 public sealed class FileLoadComponent<TData>
 {
 	readonly IFileStorage<TData> _storage;

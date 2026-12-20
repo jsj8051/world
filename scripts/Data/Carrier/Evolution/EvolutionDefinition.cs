@@ -17,7 +17,6 @@ public sealed class EvolutionDefinition
 	public int ModelVersion { get; }
 	/// <summary>单次初始化历史的身份；不参与确定性结果比较。</summary>
 	public Guid HistoryId { get; }
-	/// <summary>H3 分辨率。</summary>
 	public int H3Resolution { get; }
 	/// <summary>物理球半径（km）。</summary>
 	public double RadiusKm { get; }

@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Threading.Tasks;
 using World.Data;
 using World.H3Grid;
@@ -22,19 +21,8 @@ internal sealed class ContinentalMargin(float[] distanceKm, float[] widthScale, 
 		float spacing = (float)SpatialScale.Of(ball).NeighborCenterKm;
 		float cap = Math.Max(spec.FreeboardSpanKm, Math.Max(2 * LandTransitionKm, 3 * spacing));
 		cap = Math.Max(cap, 2.5f * Math.Max(spec.ShelfMinWidthKm, spec.ShelfMaxWidthKm) + 1.5f * spec.SlopeSpanKm);
-		var seeds = new List<DistanceFieldOps.Seed>();
-		for (int cell = 0; cell < continental.Length; cell++)
-		{
-			double distance = double.PositiveInfinity;
-			foreach (int neighbor in ball.CellNeighbors[cell])
-				if (continental[cell] != continental[neighbor])
-					distance = Math.Min(distance, .5 * SpatialScale.DistanceKm(ball.CellDirs[cell], ball.CellDirs[neighbor]));
-			if (double.IsFinite(distance)) seeds.Add(new DistanceFieldOps.Seed(cell, cell, distance));
-		}
-		if (seeds.Count == 0) return null;
-
-		var distanceField = DistanceFieldOps.BuildSeeds(ball, seeds, cap,
-			(from, to) => continental[from] == continental[to]);
+		var distanceKm = DistanceFieldOps.BoundaryDistanceKm(ball, continental, cap);
+		if (distanceKm == null) return null;
 		var noise = new SphericalFbmNoise(SeedDerivation.Derive(seed, SeedDerivation.Terrain_ContinentalMargin),
 			Math.Max(BayWavelengthKm, 3 * spacing), 1);
 		var details = new SphericalFbmNoise(SeedDerivation.Derive(seed, SeedDerivation.Terrain_ContinentalMarginDetail),
@@ -47,7 +35,7 @@ internal sealed class ContinentalMargin(float[] distanceKm, float[] widthScale, 
 			width[cell] = .4f + 1.4f * MathOps.Smoothstep(-.42f, .42f, shape);
 		});
 		float joint = spec.ShelfShallowestM + .45f * (spec.ShelfDeepestM - spec.ShelfShallowestM);
-		return new ContinentalMargin(distanceField.DistKm, width, spacing, joint);
+		return new ContinentalMargin(distanceKm, width, spacing, joint);
 	}
 
 	internal float FreeboardAt(TerrainSpec spec, int cell)

@@ -109,7 +109,7 @@ internal static class ImportedWorldFactsFactory
 			ToVectors(climate.FreeWind.Annual.ToArray()), climate.FreeWind.AnnualSpeed.ToArray());
 		var pipeline = new ClimatePipeline();
 		pipeline.LoadSaved(precipitation, temperature, pressure, currents, wind,
-			climate.MonsoonStrength.ToArray(), climate.DryMonthMm.ToArray(), climate.DryMonthIndex.ToArray());
+			climate.DryMonthMm.ToArray(), climate.DryMonthIndex.ToArray());
 		return pipeline;
 	}
 
@@ -124,7 +124,8 @@ internal static class ImportedWorldFactsFactory
 		RiverNetwork rivers = RiverNetwork.FromSaved(riversDto.Downstream.ToArray(), riversDto.FlowAccum.ToArray(),
 			riversDto.FlowAccumKm2.ToArray(), riversDto.IsRiver.ToArray(), riversDto.SinkCount,
 			riversDto.RunoffAccum.ToArray(), riversDto.RunoffAccumKm3.ToArray(), riversDto.RunoffThreshold,
-			riversDto.RiverThresholdKm2, routing);
+			riversDto.RiverThresholdKm2, routing,
+			riversDto.MonthlyDischargeM3s.Chunk(riversDto.Downstream.Count).ToArray());
 
 		RiverTopologySnapshot topologyDto = snapshot.RiverTopology;
 		RiverGraph topology = RiverGraph.FromSaved(topologyDto.DownstreamRiver.ToArray(),

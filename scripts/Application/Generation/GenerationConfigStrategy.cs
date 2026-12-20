@@ -3,7 +3,6 @@ using World.Data.Generation;
 
 namespace World.Application.Generation;
 
-/// <summary>地理生成配置的领域策略：隔离默认值、字段复制、校验与相等规则。</summary>
 internal sealed class GenerationConfigStrategy : IConfigurationStrategy<GenerationConfig>
 {
 	internal static readonly GenerationConfigStrategy Instance = new();

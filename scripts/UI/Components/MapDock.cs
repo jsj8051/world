@@ -5,43 +5,33 @@ using System.Linq;
 
 namespace World.UI.Components
 {
-	// 地图模式坞（决策 08 §4.4 表现层保留资产 · 从 `World.NoiseWorld.NoiseDock` 迁入改名）：
-	//   地图模式按钮行 + 坞滑出/滑入动画。**生成语义为零**——不认识任何生成类型，
-	// 只负责"点按钮 → 发ModeSelected(id) 信号"+ 按鼠标位置做滑出/滑入。
-	// 与旧坞的两点差异：① BindModes 收**模式名列表**（噪声世界无 MapMode 策略类型，文案由
-	// MapMode.Name 下行）；② 其余状态机逐行保留（显式 current/collapsed/expanded/_target、
-	// 折返不跳变、布局漂移 instant 补正——原实现已验证，不重写）。
+	// 地图模式坞：模式按钮行 + 参数 / 变体 / 图例行 + 滑出 / 滑入动画。
+	// 生成语义为零——不认识任何生成类型，只负责"点按钮 → 发信号"与按鼠标位置滑出 / 滑入。
 	// 模式按钮 = %ModeRow 由 BindModes 按模式表动态生成；坞不认识模式类型，只认注册序。
-	//
-	// ★2026-10-07 地图坞契约：参数化模式（温度=时间 / 季节气候=指标）+ 色标图例。
-	//   MapMode = 温度，Parameter = 年均/1月…12月——**不是**每月一个按钮；坞只管把
-	//   ParameterOptions 画成第二行按钮（代码构建，随模式切换重建/隐藏），点选 → 发
-	//   ParameterSelected(idx)，由控制器调 mode.SetParameter + 重烘。图例行显示
-	//   ScaleCaption（固定物理域声明）；两类文案**均由模式类下行**，坞仍是哑组件。
+	// 参数化模式（温度 = 年均 / 1–12 月）不拆成每月一个按钮：坞把 ParameterOptions 画成第二行按钮，
+	// 点选发 ParameterSelected ⇒ 控制器调 SetParameter 并重烘；图例行显示 ScaleCaption（固定物理域声明）。
+	// 两类文案均由模式类下行，坞仍是哑组件。
 	public partial class MapDock : PanelContainer
 	{
-		// 模式选择信号（上行：点模式按钮 → 控制器订阅后切换显示）。
 		[Signal] public delegate void ModeSelectedEventHandler(int modeId);
 
-		// 参数选择信号（上行：参数化模式的参数按钮 → 控制器调 mode.SetParameter + 重烘）。
 		[Signal] public delegate void ParameterSelectedEventHandler(int paramIndex);
 
-		// 变体选择信号（上行：与参数轴正交；控制器调 mode.SetVariant + 重烘）。
 		[Signal] public delegate void VariantSelectedEventHandler(int variantIndex);
 
-		Button[] _modeButtons = Array.Empty<Button>();   // 模式按钮（BindModes 动态生成；下标 = 注册序）
+		Button[] _modeButtons = Array.Empty<Button>();   // 下标 = 注册序
 		int _currentMode;           // 当前模式镜像（SetMode 下行同步）
-		ButtonGroup _modeGroup;     // 模式按钮互斥组
+		ButtonGroup _modeGroup;
 
-		// ── 变体行 + 参数行 + 图例行（代码构建；随模式切换由 SetVariantOptions/SetParameterOptions/SetLegend 下行）──
+		// 变体行 + 参数行 + 图例行（代码构建；随模式切换由 SetVariantOptions / SetParameterOptions / SetLegend 下行）
 		HBoxContainer _variantRow;  // 变体按钮行（无变体模式隐藏）
 		Button[] _variantButtons;
 		HBoxContainer _paramRow;    // 参数按钮行（无参数模式隐藏）
 		Button[] _paramButtons;
 		Label _legendLabel;         // 色标说明（模式无 ScaleCaption 时隐藏）
 
-		// ── 坞滑出/滑入状态机（显式：current/collapsed/expanded/_target 方向）──
-		Vector2? _target;           // 动画目标坐标；null=已静止
+		// 坞滑出 / 滑入状态机（显式：current / collapsed / expanded / _target 方向）
+		Vector2? _target;           // 动画目标坐标；null = 已静止
 		Tween _tween;               // 动画（新动画前 Kill 旧的防串台）
 		const float HeadH = 30f;            // 标题条高（收起时唯一露出部分；场景 HeadRow 同值）
 		const float SlideDur = 0.25f;       // 滑出/滑入时长（匀速 Linear，固定时间固定距离）
@@ -53,7 +43,7 @@ namespace World.UI.Components
 			MoveDockTo(CollapsedPos(), instant: true);
 		}
 
-		// 变体行 + 参数行 + 图例行构建（DockBox 内 ModeRow 之后；样式取模式按钮的场景 StyleBox 实例复用）。
+		// 构建变体行 + 参数行 + 图例行（DockBox 内 ModeRow 之后）。
 		void BuildAuxRows()
 		{
 			_variantRow = new HBoxContainer { UniqueNameInOwner = true };
@@ -137,9 +127,9 @@ namespace World.UI.Components
 		}
 
 		// 下行：参数化模式的参数按钮行（options = null → 隐藏行）。每次重建（选项随模式变）。
-		// ★形参用 `string[]` 而非 `IReadOnlyList<string>`（2026-10-11 实测）：调用方经 `Node.Call`
-		//   （场景连接式调用，零编译期依赖）时，**接口类型没有 Variant 转换** ⇒ 方法不会在引擎桥里注册，
-		//   报错还会误导成 "Nonexistent function"。数组类型（→ PackedStringArray）才可以。
+		// 形参必须用 string[] 而非 IReadOnlyList<string>：调用方经 Node.Call（场景连接式调用，零编译期依赖）时，
+		// 接口类型没有 Variant 转换 ⇒ 方法不会在引擎桥里注册，报错还会误导成 "Nonexistent function"；
+		// 数组类型（→ PackedStringArray）才可以。
 		public void SetParameterOptions(string[] options, int currentIndex)
 		{
 			if (_paramRow == null) throw new InvalidOperationException("参数行未构建（_Ready 未跑）");
@@ -153,7 +143,7 @@ namespace World.UI.Components
 			_paramButtons = new Button[options.Length];
 			for (int i = 0; i < options.Length; i++)
 			{
-				int idx = i;   // 闭包捕获
+				int idx = i;
 				var b = new Button { Text = options[i] };
 				ApplyOptionStyle(b, _paramGroup ??= new ButtonGroup());
 				b.Pressed += () => EmitSignal(SignalName.ParameterSelected, idx);
@@ -210,9 +200,8 @@ namespace World.UI.Components
 				_modeButtons[i].ButtonPressed = i == modeId;
 		}
 
-		// 下行：按模式表重建模式按钮（模式表建好后调一次）。按钮文案取模式 Name（模式类
-		// 单一事实源）；按钮顺序 = 注册序 = 模式身份。
-		// ★形参用 `string[]`：调用方经 `Node.Call`（接口类型无 Variant 转换 ⇒ 方法不注册，见 SetParameterOptions）。
+		// 下行：按模式表重建模式按钮（模式表建好后调一次）。按钮文案取模式 Name（模式类单一事实源）；
+		// 按钮顺序 = 注册序 = 模式身份。形参必须用 string[]，理由见 SetParameterOptions。
 		public void BindModes(string[] modeNames)
 		{
 			if (modeNames == null) throw new ArgumentNullException(nameof(modeNames));
@@ -247,9 +236,7 @@ namespace World.UI.Components
 			SetMode(0);
 		}
 
-		// ──────────────────────────────────────────────
-		// 坞滑出/滑入（显式状态模型，唯一路径 from=CurrentPos → to=target）
-		// ──────────────────────────────────────────────
+		// 坞滑出 / 滑入（显式状态模型，唯一路径 from = CurrentPos → to = target）
 
 		// 面板内容声明高（GetCombinedMinimumSize.Y；声明值不经布局写回 → 恒定，
 		// 写出的 offset 差恒等于它 → rect 高恰 = min → 布局永不 clamp 漂移）。

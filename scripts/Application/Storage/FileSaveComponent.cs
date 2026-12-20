@@ -4,7 +4,6 @@ using World.Utils;
 namespace World.Application.Storage;
 
 /// <summary>把调用方提供的数据写入游戏根目录下的相对路径。</summary>
-/// <typeparam name="TData">由注入的文件存储实现处理的数据类型。</typeparam>
 public sealed class FileSaveComponent<TData>
 {
 	readonly IFileStorage<TData> _storage;

@@ -27,4 +27,4 @@ if ! dotnet run --project "$TEST_PROJ" --no-build >/dev/null 2>&1; then
     echo "❌ 单元测试失败——提交已阻止（先修复测试）"
     exit 1
 fi
-echo "✓ 单元测试通过（全量套件）"
+echo "✓ 单元测试通过（默认快速套件；CI 用 --all 跑全量）"

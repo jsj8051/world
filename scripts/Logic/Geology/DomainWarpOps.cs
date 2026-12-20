@@ -5,10 +5,9 @@ using World.Utils;
 namespace World.Logic;
 
 /// <summary>
-/// 球面域扭曲：用一层低频噪声生成切向位移，把采样方向 <c>p</c> 推到
-/// <c>p' = normalize(p + A·tangentNoise(p))</c>，再在 <c>p'</c> 处取地形场
-/// ⇒ 海岸线 / 大陆轮廓 / 山带走向不再沿 Voronoi 边界走直线，而是出现弯曲、湾岬与岛链。
-/// 位移必须去掉径向分量（否则归一化会吃掉实际幅度），长度限制在 1 以内 ⇒ 不产生自交 / 折叠。
+/// 球面域扭曲：用一层低频噪声生成切向位移（去掉径向分量，否则归一化会吃掉实际幅度），
+/// 把采样方向推到 <c>p'</c> 再在那里取地形场 ⇒ 海岸线 / 大陆轮廓 / 山带走向不再沿 Voronoi 边界走直线，
+/// 而是出现弯曲、湾岬与岛链。位移长度限制在 1 以内 ⇒ 不产生自交 / 折叠。
 /// x / y / z 三个分量各用独立种子流，球面天然无缝。
 /// 纯函数：同种子同方向逐位一致，不消耗 rng、与调用顺序无关。
 /// </summary>
@@ -46,8 +45,6 @@ public static class DomainWarpOps
 
 	/// <summary>建一次域扭曲。三个 salt 必须互不相同（见 <see cref="SeedDerivation"/>）。</summary>
 	/// <param name="amplitudeKm">位移幅度（km；0 = 关断）。</param>
-	/// <param name="wavelengthKm">位移场的基波长（km）。</param>
-	/// <param name="octaves">倍频层数（调用方按 <see cref="NoiseSampling"/> 截断）。</param>
 	public static Warp Create(int seed, int saltX, int saltY, int saltZ, float amplitudeKm,
 		float wavelengthKm, int octaves)
 	{

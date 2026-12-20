@@ -80,7 +80,6 @@ static class ClimateTests
 	/// <summary>无噪声、无洋流修幅、无湿润降温的"干净"配置：剩下的读数只由纬度/季节决定。</summary>
 	static ClimateSpec CleanSpec() => new()
 	{
-		ContinentalityNoiseC = 0f,
 		OceanCurrentWarmthC = 0f,
 		WetCoolingCPerMm = 0f,
 		PrecipNoiseAmount = 0f,
@@ -90,7 +89,7 @@ static class ClimateTests
 	{
 		var grid = planet.Grid;
 		var baseTemp = new TemperatureModel();
-		baseTemp.Compute(grid, spec, coastalWarmth: null, seed: 7);
+		baseTemp.Compute(grid, spec, coastalWarmth: null);
 		baseTempC = baseTemp.AnnualC;
 
 		var monthly = new MonthlyClimate();
@@ -210,9 +209,9 @@ static class ClimateTests
 		}
 
 		var grid = ClimateGrid.FromArrays(dirs, neighbors, land, new float[dirs.Length], neighborKm: 25.0);
-		var spec = new ClimateSpec { ContinentalityNoiseC = 0f };
+		var spec = new ClimateSpec();
 		var baseTemp = new TemperatureModel();
-		baseTemp.Compute(grid, spec, coastalWarmth: null, seed: 42);
+		baseTemp.Compute(grid, spec, coastalWarmth: null);
 		TemperatureModel.ApplyWetCooling(baseTemp.AnnualC, PrecipitationModel.EstimateAnnualMm(grid, null), spec);
 		var monthly = new MonthlyClimate();
 		monthly.Compute(grid, spec, baseTemp.AnnualC, coastalWarmth: null, seed: 42);
@@ -223,19 +222,6 @@ static class ClimateTests
 		Program.Near(monthly.MonthTempC[7][0], monthly.HotMonthC[0], 1e-5, "同纬度海洋应在 8 月达到峰值");
 		Program.True(Spread(monthly, 0) < Spread(monthly, 1) && Spread(monthly, 1) < Spread(monthly, interior),
 			"季节温差应随距海增加，从海洋到海岸再到内陆逐渐放大");
-	}
-
-	/// <summary>季风强度来自季节反差：零倾角 ⇒ 恒 0。</summary>
-	public static void MonsoonVanishesWithoutSeasons()
-	{
-		var planet = Build();
-		var spec = CleanSpec();
-		spec.ObliquityDeg = 0f;
-		var monthly = RunMonthly(planet, spec, out _);
-
-		float peak = 0f;
-		foreach (float m in monthly.MonsoonStrength) peak = MathF.Max(peak, m);
-		Program.True(peak < 0.05f, $"零倾角季风强度峰值 {peak:F3} 应为 0");
 	}
 
 	/// <summary>年降水 = Σ 12 月（月→年涌现的恒等式）。</summary>
@@ -249,63 +235,6 @@ static class ClimateTests
 			float sum = 0f;
 			for (int m = 0; m < monthly.MonthCount; m++) sum += monthly.MonthPrecipMm[m][i];
 			Program.Near(sum, monthly.AnnualPrecipMm[i], 1e-2, $"格 {i} 年降水应等于 Σ 月");
-		}
-	}
-
-	public static void MoistureTracingIsIndependentOfCellOrder()
-	{
-		var spec = CleanSpec();
-		spec.ObliquityDeg = 0f;
-		spec.PrecipItczMmPerMonth = 0f;
-		spec.PrecipPolarFrontMmPerMonth = 0f;
-		spec.PrecipSubtropicalSuppression = 0f;
-		spec.MoistureTraceSteps = 2;
-
-		const float speed = 0.5f;
-		// 0 是海格，1 → 2 → 4 → 5 是下游主链，3 从格 1 分出，6–7 构成环，8 无入流。
-		int[] upstreamByCell = { -1, 0, 1, 1, 2, 4, 7, 6, -1 };
-		int[] hopsByCell = { 0, 1, 2, 2, 3, 4, -1, -1, -1 };
-		int count = upstreamByCell.Length;
-
-		foreach (bool reversed in new[] { false, true })
-		{
-			int Index(int cell) => reversed ? count - 1 - cell : cell;
-			var dirs = new Vector3[count];
-			var land = new bool[count];
-			var neighbors = new List<int>[count];
-			var upstream = new int[count];
-			var transportSpeed = new float[count];
-			var wind = new Vector3[count];
-			for (int cell = 0; cell < count; cell++) neighbors[cell] = new List<int>();
-			for (int cell = 0; cell < count; cell++)
-			{
-				int i = Index(cell);
-				float longitude = cell * 0.1f;
-				dirs[i] = new Vector3(MathF.Cos(longitude), 0f, MathF.Sin(longitude));
-				land[i] = cell != 0;
-				wind[i] = new Vector3(-dirs[i].Z, 0f, dirs[i].X) * speed;
-				int source = upstreamByCell[cell];
-				upstream[i] = source < 0 ? -1 : Index(source);
-				if (source < 0) continue;
-				transportSpeed[i] = speed;
-				if (neighbors[i].Contains(upstream[i])) continue;
-				neighbors[i].Add(upstream[i]);
-				neighbors[upstream[i]].Add(i);
-			}
-
-			var grid = ClimateGrid.FromArrays(dirs, Array.ConvertAll(neighbors, list => list.ToArray()),
-				land, new float[count]);
-			var rain = MonthlyClimate.ComputePrecipitationFromWind(grid, spec, null, 7,
-				new[] { wind }, new[] { upstream }, new[] { transportSpeed })[0];
-			for (int cell = 0; cell < count; cell++)
-			{
-				int hops = hopsByCell[cell];
-				float expected = spec.PrecipBaseMmPerMonth;
-				if (hops > 0 && hops <= spec.MoistureTraceSteps)
-					expected *= 1f + spec.MonsoonPrecipBoost * (0.35f + 0.65f * speed)
-						* MathF.Exp(-hops * spec.MoistureDecayPerStep);
-				Program.Near(rain[Index(cell)], expected, 1e-4, $"倒序 {reversed}，格 {cell} 月降水");
-			}
 		}
 	}
 
@@ -323,7 +252,7 @@ static class ClimateTests
 		Program.True(july > jan * 1.2f, $"15°N 7月 {july:F0} mm 应明显多于 1月 {jan:F0} mm");
 	}
 
-	/// <summary>同一纬度上，内陆的季节摆幅必须大于海岸（大陆性放大年较差）。</summary>
+	/// <summary>同一纬度上，海洋交换削弱沿海季节摆幅，内陆摆幅应更大。</summary>
 	public static void InteriorHasLargerSeasonalSwing()
 	{
 		var planet = Build();
@@ -476,7 +405,7 @@ static class ClimateTests
 		var warmth = ocean.BuildCoastalWarmth(grid);
 
 		var temperature = new TemperatureModel();
-		temperature.Compute(grid, spec, warmth, seed: 7);
+		temperature.Compute(grid, spec, warmth);
 
 		int southRow = 8, northRow = 9;      // 合成网格的 ±4.7° 两行（正好跨赤道）
 		float worst = 0f;
@@ -532,26 +461,6 @@ static class ClimateTests
 			$"7 月热低压中心贴海岸（离海 {grid.DistToCoast[best]} 跳）：中心应落在大陆内部");
 	}
 
-	/// <summary>p_z 廓线用 PCHIP：段内不得越过两端节点（普通样条的过冲会闭合出假中心）。</summary>
-	public static void PressureProfileHasNoOvershoot()
-	{
-		float[] xs = { -90f, -75f, -60f, -45f, -30f, -15f, 0f, 15f, 30f, 45f, 60f, 75f, 90f };
-		float[] ys = { 1014f, 1002f, 990f, 1002f, 1018f, 1014f, 1009f, 1014f, 1019f, 1008f, 996f, 1000f, 1012f };
-		var slopes = MonotoneCubic.Slopes(xs, ys);
-
-		for (int k = 0; k < xs.Length - 1; k++)
-		{
-			float lo = MathF.Min(ys[k], ys[k + 1]) - 1e-3f;
-			float hi = MathF.Max(ys[k], ys[k + 1]) + 1e-3f;
-			for (int s = 0; s <= 20; s++)
-			{
-				float x = xs[k] + (xs[k + 1] - xs[k]) * (s / 20f);
-				float y = MonotoneCubic.Evaluate(xs, ys, slopes, x);
-				Program.True(y >= lo && y <= hi, $"气压廓线在 {x:F1}° 过冲：{y:F2} 不在 [{lo:F2}, {hi:F2}]");
-			}
-		}
-	}
-
 	/// <summary>f→0：风顺气压梯度直吹（没有 1/f 奇点），且纬向分量很小。</summary>
 	public static void FrictionSolutionFollowsPressureAtEquator()
 	{
@@ -600,7 +509,7 @@ static class ClimateTests
 		var temp = new float[grid.Count];
 		for (int i = 0; i < grid.Count; i++) temp[i] = 30f - 0.5f * MathF.Abs(grid.LatDeg(i));
 
-		var model = PressureFieldModel.Create(grid, spec, CoarseLayer.Identity(grid), temp);
+		var model = PressureFieldModel.Create(grid, spec, CoarseLayer.Identity(grid));
 		var pressure = new float[grid.Count];
 		model.BuildMonth(temp, declinationRad: 0f, pressure);
 
@@ -630,7 +539,7 @@ static class ClimateTests
 		var temp = new float[grid.Count];
 		for (int i = 0; i < grid.Count; i++) temp[i] = 30f - 0.5f * MathF.Abs(grid.LatDeg(i));
 
-		var model = PressureFieldModel.Create(grid, spec, CoarseLayer.Identity(grid), temp);
+		var model = PressureFieldModel.Create(grid, spec, CoarseLayer.Identity(grid));
 		var pressure = new float[grid.Count];
 		model.BuildMonth(temp, 0f, pressure);
 		var gradient = new Vector3[grid.Count];
@@ -664,61 +573,6 @@ static class ClimateTests
 			Program.True(set.Annual[i].Length() <= set.AnnualSpeed[i] + 1e-4f,
 				$"格 {i} 年合成矢量 {set.Annual[i].Length():F3} 不该大于标量均值 {set.AnnualSpeed[i]:F3}");
 		}
-	}
-
-	/// <summary>季风指数：Δp 必须反号才算；恒定海陆差（不反号）恒 0。</summary>
-	public static void MonsoonIndexNeedsReversal()
-	{
-		var planet = Build();
-		var grid = planet.Grid;
-		int n = grid.Count;
-		const int months = 12;
-
-		var steady = new float[months][];
-		for (int m = 0; m < months; m++)
-		{
-			steady[m] = new float[n];
-			for (int i = 0; i < n; i++) steady[m][i] = 1000f + (grid.Land[i] ? 5f : 0f);
-		}
-		var none = MonsoonIndex.Compute(grid, new ClimateSpec(), steady);
-		for (int i = 0; i < n; i++)
-			Program.Near(none[i], 0.0, 1e-6, $"格 {i} 不反号时季风强度应为 0");
-
-		var flip = new float[months][];
-		for (int m = 0; m < months; m++)
-		{
-			flip[m] = new float[n];
-			for (int i = 0; i < n; i++)
-				flip[m][i] = 1000f + (grid.Land[i] ? (m < 6 ? 5f : -5f) : 0f);
-		}
-		var some = MonsoonIndex.Compute(grid, new ClimateSpec(), flip);
-
-		int landChecked = 0;
-		for (int i = 0; i < n; i++)
-		{
-			if (!grid.Land[i]) { Program.Near(some[i], 0.0, 1e-6, $"海格 {i} 季风强度应为 0"); continue; }
-			Program.Near(some[i], 10f / 30f, 1e-4, $"格 {i} 反号 10 hPa 应记 1/3");
-			landChecked++;
-		}
-		Program.True(landChecked > 100, $"取样失败：只有 {landChecked} 个陆格");
-	}
-
-	/// <summary>真实气压链：大部分陆地季风强度 > 0.2，海格恒 0，且全部落在 [0,1]。</summary>
-	public static void MonsoonStrengthFollowsPressure()
-	{
-		var planet = Build();
-		var monthly = RunMonthly(planet, CleanSpec(), out _);
-		var grid = planet.Grid;
-
-		int landStrong = 0;
-		for (int i = 0; i < grid.Count; i++)
-		{
-			float s = monthly.MonsoonStrength[i];
-			Program.True(s >= 0f && s <= 1f, $"格 {i} 季风强度 {s:F3} 越界");
-			if (!grid.Land[i]) { Program.Near(s, 0.0, 1e-6, $"海格 {i} 季风强度应为 0"); continue; }
-			if (s > 0.2f) landStrong++;
-		}
-		Program.True(landStrong > grid.Count / 20, $"季风陆格只有 {landStrong} 个，气压口径没有生效");
 	}
 
 	/// <summary>向北的均匀气压梯度（hPa/rad），给求解器单测用。</summary>

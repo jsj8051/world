@@ -92,7 +92,6 @@ internal sealed class ClimateSnapshot
 	public SnapshotArray<float> PressureMonthlyHpa { get; }
 	public SnapshotArray<float> DryMonthMm { get; }
 	public SnapshotArray<int> DryMonthIndex { get; }
-	public SnapshotArray<float> MonsoonStrength { get; }
 	public WindSetSnapshot SurfaceWind { get; }
 	public WindSetSnapshot LowWind { get; }
 	public WindSetSnapshot FreeWind { get; }
@@ -103,7 +102,7 @@ internal sealed class ClimateSnapshot
 	public ClimateSnapshot(IEnumerable<float> precipitationMm, IEnumerable<float> precipitationMonthlyMm,
 		IEnumerable<float> temperatureC, IEnumerable<float> temperatureMonthlyC, IEnumerable<float> hotMonthC,
 		IEnumerable<float> coldMonthC, IEnumerable<float> pressureAnnualHpa, IEnumerable<float> pressureMonthlyHpa,
-		IEnumerable<float> dryMonthMm, IEnumerable<int> dryMonthIndex, IEnumerable<float> monsoonStrength,
+		IEnumerable<float> dryMonthMm, IEnumerable<int> dryMonthIndex,
 		WindSetSnapshot surfaceWind, WindSetSnapshot lowWind, WindSetSnapshot freeWind,
 		IEnumerable<float> oceanCurrentDirection, IEnumerable<float> oceanCurrentWarmth,
 		IEnumerable<float> oceanCurrentStrength)
@@ -118,7 +117,6 @@ internal sealed class ClimateSnapshot
 		PressureMonthlyHpa = new SnapshotArray<float>(pressureMonthlyHpa);
 		DryMonthMm = new SnapshotArray<float>(dryMonthMm);
 		DryMonthIndex = new SnapshotArray<int>(dryMonthIndex);
-		MonsoonStrength = new SnapshotArray<float>(monsoonStrength);
 		SurfaceWind = MapStructure.Present(surfaceWind, "climate/wind/surface");
 		LowWind = MapStructure.Present(lowWind, "climate/wind/low");
 		FreeWind = MapStructure.Present(freeWind, "climate/wind/free");
@@ -141,7 +139,6 @@ internal sealed class ClimateSnapshot
 		ValidateLength(PressureMonthlyHpa, checked(cellCount * monthCount), "pressure_monthly_hpa");
 		ValidateLength(DryMonthMm, cellCount, "dry_month_mm");
 		MapStructure.Length(DryMonthIndex.Count, cellCount, "climate/dry_month_index");
-		ValidateLength(MonsoonStrength, cellCount, "monsoon_strength");
 		ValidateLength(OceanCurrentDirection, checked(cellCount * 3), "ocean_current_direction");
 		ValidateLength(OceanCurrentWarmth, cellCount, "ocean_current_warmth");
 		ValidateLength(OceanCurrentStrength, cellCount, "ocean_current_strength");
@@ -155,7 +152,6 @@ internal sealed class ClimateSnapshot
 		ValidatePositive(PressureAnnualHpa, "pressure_annual_hpa");
 		ValidatePositive(PressureMonthlyHpa, "pressure_monthly_hpa");
 		ValidateNonnegative(DryMonthMm, "dry_month_mm");
-		ValidateRange(MonsoonStrength, 0, 1, "monsoon_strength");
 		for (int i = 0; i < cellCount; i++) MapStructure.Range(DryMonthIndex[i], 0, monthCount - 1, "climate/dry_month_index", i);
 		ValidateRange(OceanCurrentWarmth, -1, 1, "ocean_current_warmth");
 		ValidateRange(OceanCurrentStrength, 0, 1, "ocean_current_strength");

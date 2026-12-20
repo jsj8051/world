@@ -8,15 +8,10 @@ namespace World.Data;
 /// </summary>
 public sealed class EvolutionBudget
 {
-	/// <summary>零步地壳体积。</summary>
 	public double InitialCrustVolume { get; }
-	/// <summary>零步地幔库存。</summary>
 	public double InitialMantleVolume { get; }
-	/// <summary>本步前地壳体积。</summary>
 	public double PreviousCrustVolume { get; }
-	/// <summary>本步后地壳体积。</summary>
 	public double CurrentCrustVolume { get; }
-	/// <summary>本步前地幔库存。</summary>
 	public double PreviousMantleVolume { get; }
 	/// <summary>本步后地幔库存；必须等于当前 <see cref="MantleReservoir"/>。</summary>
 	public double CurrentMantleVolume { get; }
@@ -28,13 +23,9 @@ public sealed class EvolutionBudget
 	public double StepNewOceanic { get; }
 	/// <summary>本步从池释放的火山增生量。</summary>
 	public double StepVolcanic { get; }
-	/// <summary>累计俯冲入池量。</summary>
 	public double TotalSubducted { get; }
-	/// <summary>累计其他回收量。</summary>
 	public double TotalReturned { get; }
-	/// <summary>累计新洋壳量。</summary>
 	public double TotalNewOceanic { get; }
-	/// <summary>累计火山增生量。</summary>
 	public double TotalVolcanic { get; }
 
 	/// <summary>本步地壳残差（有符号）。</summary>

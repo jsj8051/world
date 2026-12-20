@@ -7,8 +7,7 @@ using World.H3Grid;
 namespace World.Logic;
 
 /// <summary>
-/// 板块边界的逐边快照：由几何（<see cref="PlateBoundarySet"/>）+ 板块表 + 逐格壳型算出的
-/// 运动 / 类型 / 两侧角色。⓪ 阶段末算一次，① 只读。
+/// 板块边界的逐边快照：由几何（<see cref="PlateBoundarySet"/>）+ 板块表 + 逐格壳型算出的运动 / 类型 / 两侧角色。
 /// 所有场都是 <see cref="Build"/> 的纯函数产物（无随机），可随时按新参数重建。
 /// </summary>
 public sealed class PlateBoundaryFields
@@ -110,7 +109,7 @@ public sealed class PlateBoundaryFields
 				plates[edge.PlateA], plates[edge.PlateB]));
 
 	internal static PlateBoundaryFields Build(Ball ball, PlateBoundarySet boundaries,
-		CrustField crust, Plate[] plates, Func<PlateBoundaryEdge, float> measure)
+		CrustField crust, Plate[] plates, Func<PlateBoundaryEdge, float> measure, OceanThermalState thermal = null)
 	{
 		if (ball == null) throw new ArgumentNullException(nameof(ball));
 		if (boundaries == null) throw new ArgumentNullException(nameof(boundaries));
@@ -132,6 +131,11 @@ public sealed class PlateBoundaryFields
 			float motion = measure(edge);
 			BoundaryKind kind = PlateBoundaryOps.KindOf(motion);
 			bool densityRides = PlateBoundaryOps.Overrides(edge.PlateA, edge.PlateB, plates);
+			if (thermal != null && crust.Type[edge.CellA] == CrustType.Oceanic && crust.Type[edge.CellB] == CrustType.Oceanic)
+			{
+				var a = thermal.Columns[edge.CellA]; var b = thermal.Columns[edge.CellB];
+				if (a.AgeMa != b.AgeMa) densityRides = a.AgeMa < b.AgeMa;
+			}
 			bool aRides = PlateBoundaryOps.Rides(crust.Type[edge.CellA], crust.Type[edge.CellB], densityRides);
 			bool bRides = PlateBoundaryOps.Rides(crust.Type[edge.CellB], crust.Type[edge.CellA], !densityRides);
 			edgeMotion[k] = motion;

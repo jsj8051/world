@@ -20,7 +20,7 @@ internal sealed class LoadProgressController
 	internal int Step => _step;
 	internal int Total => _total;
 
-	/// <summary>初始化：总数必须是正整数，当前项从 0 开始。</summary>
+	/// <summary>总数必须是正整数，当前项从 0 开始。</summary>
 	internal void Init(int total, string title)
 	{
 		if (total < 1) throw new ArgumentOutOfRangeException(nameof(total), total, "总数必须是正整数。");
@@ -39,7 +39,6 @@ internal sealed class LoadProgressController
 		_stage = stage ?? string.Empty;
 	}
 
-	/// <summary>置满并结束显示。</summary>
 	internal void Complete()
 	{
 		if (!_active) return;

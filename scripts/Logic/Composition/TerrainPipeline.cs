@@ -4,10 +4,9 @@ using World.H3Grid;
 namespace World.Logic;
 
 /// <summary>
-/// ① 地形阶段：高度合成 + 世界事实派生，编排层，实现全在 <see cref="TerrainManager"/>。
-/// <c>HeightM</c> = 逐格最终海拔（米）：陆壳铺陆面（基线 + 三档变化 + 高地），洋壳铺海底
-/// （洋中脊 / 大陆架 / 海沟 / 岛弧）；全链单一事实源，海陆由这个高度定、不由壳型直接定。
-/// <c>FinalLand</c> / 陆块 / 海岸距离是同一次产出的世界事实，下游只读这些，不看生成依据。
+/// ① 地形阶段：高度合成 + 世界事实派生；编排层，实现全在 <see cref="TerrainManager"/>。
+/// <para><c>HeightM</c> = 逐格最终海拔（米），全链单一事实源：海陆由高度定，不由壳型直接定。
+/// <c>FinalLand</c> / 陆块 / 海岸距离是同一次产出的世界事实，下游只读这些，不看生成依据。</para>
 /// </summary>
 public sealed class TerrainPipeline
 {
@@ -40,15 +39,14 @@ public sealed class TerrainPipeline
 		=> _impl.LoadSaved(heightM, finalLand, finalLandFraction, finalLandmassId, finalLandmassCount,
 			finalDistToCoast, finalDistToLand, tectonic);
 
-	/// <param name="seed">世界种子（全局层：按值展开成 <c>int</c>，本阶段收不到 <c>WorldSpec</c>）。</param>
-	/// <param name="spec">本阶段配置实例（阶段层）。</param>
-	/// <param name="plateOfCell">上游板块阶段的逐格板块号。</param>
-	/// <param name="plates">上游板块阶段的板块表（欧拉矢量 / 密度）。</param>
-	/// <param name="crust">上游逐格壳型（陆壳 / 洋壳）。</param>
-	/// <param name="boundaries">上游边界集（构造影响场的源）。</param>
-	/// <param name="boundary">上游 ⓪ 的边界场（逐格运动 / 角色 / 跳数）。</param>
-	/// <param name="landBaseDropM">上游 ⓪ 给出的陆面基线偏移（米；群岛档压基线，其余 0）。</param>
-	public void Run(Ball ball, int seed, TerrainSpec spec, int[] plateOfCell, Plate[] plates,
-		CrustField crust, PlateBoundarySet boundaries, PlateBoundaryFields boundary, float landBaseDropM)
-		=> _impl.Run(ball, seed, spec, plateOfCell, plates, crust, boundaries, boundary, landBaseDropM);
+	internal void Initialize(Ball ball, WorldSpec spec, PlatePipeline plate)
+	{
+		var height = TerrainManager.BuildInitialHeight(ball, spec, plate.Crust, plate.LandBaseDropM);
+		// 构造图展示初始运动方向，不能将它预先写入地形。
+		SetSurface(ball, height, spec.Terrain.SeaLevelM, BuildTectonicInfluence(ball, plate));
+	}
+
+	internal static TectonicInfluenceSet BuildTectonicInfluence(Ball ball, PlatePipeline plate)
+		=> TectonicInfluenceOps.Build(ball, plate.Boundaries, plate.Plates, plate.Crust,
+			plate.PlateOfCell, plate.Boundary.EdgeMotion, TectonicInfluenceOps.WorldSearchRadiusKm, plate.Boundary);
 }

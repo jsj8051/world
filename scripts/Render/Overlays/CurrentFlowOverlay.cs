@@ -10,13 +10,6 @@ namespace World.Render;
 /// 洋流粒子层：把洋流方向场积成静态 ribbon 流线，运行时由 shader 沿 UV.x 播放彗星。
 /// 积分、分桶与网格都在 <see cref="FlowParticleOverlay"/>；本类只负责取洋流场、按冷暖配色、
 /// 合并同路线光带，以及"只有洋流粒子档才显示"的显隐判断。
-///
-/// @example
-/// <code>
-/// var flow = new CurrentFlowOverlay { Name = "CurrentFlow" };
-/// AddChild(flow);
-/// flow.SetContext(facts, currentMode);
-/// </code>
 /// </summary>
 internal sealed partial class CurrentFlowOverlay : FlowParticleOverlay, IMapLayer
 {

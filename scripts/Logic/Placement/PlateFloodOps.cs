@@ -59,7 +59,7 @@ public static class PlateFloodOps
 		int safeOctaves = NoiseSampling.ClampOctaves(octaves, baseWavelengthKm, minWavelengthKm);
 		float[] resistance = BuildResistanceField(dirs, seed, amplitude, baseWavelengthKm, safeOctaves);
 
-		// ── 多源洪泛：种子代价 0，逐格扩到代价最小的邻居 ──
+		// 多源洪泛：种子代价 0，逐格扩到代价最小的邻居
 		var owner = new int[n];
 		var cost = new double[n];
 		var visited = new bool[n];

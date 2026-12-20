@@ -32,9 +32,8 @@ static partial class SeasonalCirculationExperiment
 			var beltSpec = new ClimateSpec();
 			spec.CopyTo(beltSpec);
 			beltSpec.PressureThermalGain = 0;
-			beltSpec.PressureAsymGain = 0;
 			beltSpec.PressureBeltShiftFactor = 1;
-			_model = PressureFieldModel.Create(_grid, beltSpec, CoarseLayer.Identity(_grid), _zeroTemperature);
+			_model = PressureFieldModel.Create(_grid, beltSpec, CoarseLayer.Identity(_grid));
 		}
 
 		public float[] Build(int month, float shift)
@@ -47,7 +46,7 @@ static partial class SeasonalCirculationExperiment
 
 	static bool RunBeltSweep(Ball ball, ClimateSpec spec, MonthlyInsolation[] insolation, BeltProfiles belts)
 	{
-		Console.WriteLine("Idealized belt sweep: keep thermal and coastal terms fixed. Signed coastal m/s.");
+		Console.WriteLine("Idealized belt sweep: keep thermal forcing fixed. Signed coastal m/s.");
 		Console.WriteLine("layout       shift gain   Jan global  Jul global   reversal    Jan S-facing  Jul S-facing");
 		bool passed = true;
 		foreach (var layout in new[] { (Name: "10-55 N", South: 10, North: 55), (Name: "0-45 N", South: 0, North: 45) })
@@ -56,7 +55,7 @@ static partial class SeasonalCirculationExperiment
 				&& lat < layout.North * DegreesToRadians && Math.Abs(Math.Atan2(ball.CellDirs[i].Z, ball.CellDirs[i].X)) < 55 * DegreesToRadians).ToArray();
 			var grid = BuildGrid(ball, land);
 			var temperatures = BuildTemperatures(grid, spec, insolation);
-			var pressure = PressureFieldModel.Create(grid, spec, CoarseLayer.Identity(grid), AnnualMean(temperatures));
+			var pressure = PressureFieldModel.Create(grid, spec, CoarseLayer.Identity(grid));
 			var model = new CirculationOperator(ball, grid, spec);
 			model.SetRelaxation(ValidationRelaxationDays * 86400 * WaveSpeedMs * WaveSpeedMs);
 			var months = new[] { January, July };

@@ -69,6 +69,11 @@ public static class SeedDerivation
 	public const int Terrain_ContinentalMargin = 0x7A20;
 	/// <summary>大陆边缘较小尺度的湾岬起伏。</summary>
 	public const int Terrain_ContinentalMarginDetail = 0x7A21;
+	/// <summary>静态陆面上山前丘陵与谷地的区域起伏。</summary>
+	public const int Terrain_Foothills = 0x7A22;
+	/// <summary>静态地形中成片的平缓区与崎岖区。</summary>
+	public const int Terrain_Ruggedness = 0x7A23;
+	public const int Terrain_Headlands = 0x7A24;
 
 	// OceanDepthOps（海底：洋中脊 / 大陆架 / 岛弧的噪声）
 	/// <summary>深海丘陵·大尺度起伏。</summary>
@@ -96,7 +101,8 @@ public static class SeedDerivation
 		Terrain_MountainDetail,
 		Terrain_LandWarpX, Terrain_LandWarpY, Terrain_LandWarpZ,
 		Terrain_CoastWarpX, Terrain_CoastWarpY, Terrain_CoastWarpZ, Terrain_BeltWarp,
-		Terrain_ContinentalMargin, Terrain_ContinentalMarginDetail,
+		Terrain_ContinentalMargin, Terrain_ContinentalMarginDetail, Terrain_Foothills, Terrain_Ruggedness,
+		Terrain_Headlands,
 		Ocean_Sea, Ocean_SeaFine, Ocean_Shelf, Ocean_ArcBead, Ocean_ArcIsle,
 	};
 }

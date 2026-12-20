@@ -88,16 +88,16 @@ public static class PlateCrustOps
         int[] sizeOfPlate, bool[,] adjacency)
     {
         var rnd = new DeterministicRandom(SeedDerivation.Derive(seed, SeedDerivation.Plate_Crust));
-        int want = Math.Clamp((int)MathF.Round(p * spec.ContinentalRatio), 1, p);
-        want = layout switch
+        int target = Math.Clamp((int)MathF.Round(p * spec.ContinentalRatio), 1, p);
+        int coverageMinimum = (int)MathF.Ceiling(p * spec.ContinentalRatio / HostCoverage);
+        int baseline = Math.Max(target, coverageMinimum);
+        // 多大陆要比类地多选宿主。先满足覆盖下限，避免额外的宿主被下限抵消。
+        int want = Math.Min(p, layout switch
         {
-            ContinentLayout.ManyContinents => Math.Min(p, want + ContinentLayouts.ManyExtraPlates),
-            ContinentLayout.Archipelago => Math.Min(p, want + ContinentLayouts.ArchipelagoExtraPlates),
-            _ => want,
-        };
-        // 目标覆盖率 0.55 ⇒ 宿主块数按面积比例补足（大小板块近似等大时成立）。
-        want = Math.Min(p, Math.Max(want,
-            (int)MathF.Ceiling(p * spec.ContinentalRatio / HostCoverage)));
+            ContinentLayout.ManyContinents => baseline + ContinentLayouts.ManyExtraPlates,
+            ContinentLayout.Archipelago => Math.Max(baseline, target + ContinentLayouts.ArchipelagoExtraPlates),
+            _ => baseline,
+        });
 
         var score = new float[p];
         for (int k = 0; k < p; k++)

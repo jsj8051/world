@@ -2,7 +2,7 @@ namespace World.Data;
 
 /// <summary>
 /// 一对板块之间的整条边界：边在边界集里连续存放（<see cref="EdgeStart"/> / <see cref="EdgeCount"/>）。
-/// 只按板块对聚合，<b>不保证连通</b>——两块板块可以在两处相接，仍算同一条“边界”。
+/// 只按板块对聚合，不保证连通——两块板块可以在两处相接，仍算同一条“边界”。
 /// 纯几何索引；运动与角色由板块属性派生，不缓存在此。
 /// </summary>
 public readonly struct PlateBoundaryPair

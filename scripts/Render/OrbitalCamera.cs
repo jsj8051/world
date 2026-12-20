@@ -29,7 +29,14 @@ public partial class OrbitalCamera : Node3D
 
 	public override void _Ready()
 	{
-		_camera = new Camera3D();
+		_camera = new Camera3D
+		{
+			Environment = new Godot.Environment
+			{
+				BackgroundMode = Godot.Environment.BGMode.Color,
+				BackgroundColor = new Color("081322")
+			}
+		};
 		UpdateClipping();
 		AddChild(_camera);
 		_camera.Current = true;

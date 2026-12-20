@@ -1,15 +1,13 @@
 using Godot;
 using System;
-using System.Linq;
 using World.Application.Components;
 using World.Data;
-using World.Logic;
 using World.Utils;
 
 namespace World.UI.Components;
 
 /// <summary>
-/// 雕刻控制面板，显示完成轮数，支持播放、暂停、单轮和按轮号跳转。
+/// 演化控制面板，显示宿主提供的读数，支持播放、暂停、单轮和按轮号跳转。
 /// 按钮门禁、状态文字与跳转解析交给 <see cref="EvolutionPanelController"/>；
 /// 本类只绑定控件、订阅进度、格式化读数并发出意图。
 /// </summary>
@@ -75,17 +73,13 @@ public partial class EvolutionPanel : PanelContainer
 		_feedback.Visible = next.Length != 0;
 	}
 
-	/// <summary>播放请求。</summary>
 	public event Action PlayPressed;
-	/// <summary>暂停请求。</summary>
 	public event Action PausePressed;
-	/// <summary>单轮请求。</summary>
 	public event Action StepPressed;
 	/// <summary>确认故障，保留最近一次发布的世界。</summary>
 	public event Action RecoverPressed;
 	/// <summary>跳转请求，目标为完整轮号。</summary>
 	public event Action<long> SeekRequested;
-	/// <summary>播放速率请求。</summary>
 	public event Action<double> SpeedChanged;
 
 	public override void _Ready()
@@ -199,12 +193,11 @@ public partial class EvolutionPanel : PanelContainer
 		return style;
 	}
 
-	/// <summary>刷新读数；由界面管理器在每帧提交后调用。</summary>
-	public void Refresh(WorldFacts world)
+	/// <summary>直接写入时间与读数，由宿主决定计量单位。</summary>
+	public void SetReadout(string elapsed, string details)
 	{
-		_time.Text = $"已完成 {world.SculptingRoundIndex} 轮";
-		double landFraction = (double)world.FinalLand.Count(land => land) / world.FinalLand.Length;
-		int biomeCount = world.BiomeByCell.Where(type => type.HasValue).Distinct().Count();
-		_readout.Text = $"陆地格占比 {landFraction:P1} · 生物群系 {biomeCount} 类";
+		if (_time == null) return;
+		_time.Text = elapsed ?? string.Empty;
+		_readout.Text = details ?? string.Empty;
 	}
 }

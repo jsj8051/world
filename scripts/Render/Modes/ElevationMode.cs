@@ -26,10 +26,9 @@ public sealed class ElevationMode : MapMode
 	public override Color CellColorAt(int i) => ElevationColor(_p.Facts.HeightM[i]);
 
 	/// <summary>
-	/// 海拔（米）→ sRGB 灰阶：固定域 ±10000 m 线性归一化，域外 clamp。
-	/// 返回的是 sRGB 意图色，渲染层统一转 linear；0 m 恒为 0.5。
+	/// 海拔（米）→ sRGB 灰阶：固定域 ±10000 m 线性归一化，域外 clamp；0 m 恒为 0.5。
+	/// 返回 sRGB 意图色，渲染层统一转 linear。
 	/// </summary>
-	/// <example><code>ElevationColor(0f) == new Color(0.5f, 0.5f, 0.5f)</code></example>
 	public static Color ElevationColor(float m)
 	{
 		float v = (Mathf.Clamp(m, -DomainHalfM, DomainHalfM) + DomainHalfM) / (2f * DomainHalfM);

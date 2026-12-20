@@ -9,7 +9,6 @@ using World.Logic;
 
 namespace World.Application.Loading;
 
-/// <summary>一次浏览轮询的结果种类。</summary>
 internal enum BrowseState
 {
 	Running,

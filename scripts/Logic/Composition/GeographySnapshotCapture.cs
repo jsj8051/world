@@ -99,7 +99,7 @@ internal static class GeographySnapshotCapture
 			facts.PrecipitationMm, FlattenMonthlyScalar(facts.PrecipitationMonthlyMm),
 			facts.TemperatureC, FlattenMonthlyScalar(facts.TemperatureMonthlyC), facts.HotMonthC, facts.ColdMonthC,
 			facts.PressureAnnualHpa, FlattenMonthlyScalar(facts.PressureMonthlyHpa),
-			facts.DryMonthMm, facts.DryMonthIndex, facts.MonsoonStrength,
+			facts.DryMonthMm, facts.DryMonthIndex,
 			CaptureWind(facts.Wind.Surface, World.Data.Maps.WindKind.Surface),
 			CaptureWind(facts.Wind.Low, World.Data.Maps.WindKind.Low),
 			CaptureWind(facts.Wind.Free, World.Data.Maps.WindKind.Free),
@@ -140,7 +140,7 @@ internal static class GeographySnapshotCapture
 			routing.FillDepthM, routing.DepressionCount, routing.MaxFillDepthM, routing.FilledCellCount);
 		var riversSnapshot = new RiversSnapshot(rivers.Downstream, rivers.FlowAccum, rivers.FlowAccumKm2,
 			rivers.IsRiver, rivers.SinkCount, rivers.RunoffAccum, rivers.RunoffAccumKm3, rivers.RunoffThreshold,
-			rivers.RiverThresholdKm2, routingSnapshot);
+			rivers.RiverThresholdKm2, routingSnapshot, rivers.MonthlyDischargeM3s.SelectMany(month => month));
 
 		RiverGraph graph = facts.RiverTopology;
 		var topology = new RiverTopologySnapshot(graph.DownstreamRiver, graph.UpstreamCount, graph.NodeKind,

@@ -14,6 +14,7 @@ internal sealed class WorldSculptingGeneration
 {
 	readonly Ball _ball;
 	readonly WorldSculptingSession<WorldSculptingState, WorldSculptingModuleOutput> _session;
+	readonly WorldSculptingPipeline<WorldSculptingState, WorldSculptingModuleOutput> _statePipeline;
 
 	internal long CompletedRounds => _session.CompletedRounds;
 	internal sealed record Candidate(SculptingResult Round, WorldGenSimulation.State Presentation);
@@ -25,56 +26,53 @@ internal sealed class WorldSculptingGeneration
 
 	internal WorldSculptingGeneration(Ball ball, PlatePipeline plate, TerrainPipeline terrain, WorldSpec spec)
 		: this(ball, WorldSculptingStateFactory.FromSurface(ball, plate.Plates, plate.PlateOfCell,
-			plate.Crust, terrain.HeightM, spec.Terrain.SeaLevelM, Guid.NewGuid()), plate.Plates, spec, null,
-			fillInitialInlandSeas: true)
+			plate.Crust, terrain.HeightM, spec.Terrain.SeaLevelM, Guid.NewGuid()), plate.Plates, spec, null)
 	{
 	}
 
 	WorldSculptingGeneration(Ball ball, WorldSculptingState seed, Plate[] initialPlates, WorldSpec spec,
-		IReadOnlyList<PlateRotation> rotations, bool fillInitialInlandSeas = false)
+		IReadOnlyList<PlateRotation> rotations)
 	{
 		_ball = ball;
 		var frozen = new WorldSpec();
 		spec.CopyTo(frozen);
-		// Legacy seed motion supplies direction and relative magnitude only.
-		var plan = rotations == null ? BuildRotationPlan(initialPlates) : new List<PlateRotation>(rotations).ToArray();
+		// 粗层视图在会话构造时定一次，模块每轮只读，不保留跨轮气候状态。
+		var climateCoarse = ball.Res > 2 ? CoarseLayer.Parent(ball, 2) : null;
+		var plan = rotations == null ? BuildRotationPlan(initialPlates, frozen.Evolution) : new List<PlateRotation>(rotations).ToArray();
 		float ridgeElevationM = frozen.Terrain.RidgeCrestDepthM * TerrainManager.HeightScale(frozen.Terrain);
 		float oceanDepth = Math.Max(1f, seed.Surface.SeaLevelM - ridgeElevationM);
-		var pipeline = new WorldSculptingPipeline<WorldSculptingState, WorldSculptingModuleOutput>(
-			new IWorldSculptingModule<WorldSculptingState, WorldSculptingModuleOutput>[]
+		var flexure = new PlateLoadFlexure(ball, frozen.Evolution);
+		var stateModules = new IWorldSculptingModule<WorldSculptingState, WorldSculptingModuleOutput>[]
 			{
-				new PlateMovementModule(plan),
-				new SculptingSurfaceTransportModule(_ball, oceanDepth, new PlateRift(_ball)),
-				new SculptingTerrainModule(_ball, frozen.Terrain, fillInitialInlandSeas),
-				new Stage<ClimatePipeline>("climate", "climate.fields", SculptingTerrainModule.ModuleId,
-					new[] { SculptingTerrainModule.TerrainFact }, (data, cancellation) =>
-					{
-						var terrain = Terrain(data);
-						var climate = new ClimatePipeline();
-						climate.Run(_ball, terrain.Terrain, terrain.Surface.SeaLevelM, frozen.Climate, frozen.Seed, cancellation);
-						return climate;
-					}),
-				new Stage<HydrologyPipeline>("hydrology", "hydrology.fields", "climate",
-					new[] { SculptingTerrainModule.TerrainFact, "climate.fields" }, (data, _) =>
-					{
-						var terrain = Terrain(data);
-						var hydrology = new HydrologyPipeline();
-						hydrology.Run(_ball, terrain.Terrain, terrain.Surface.SeaLevelM,
-							Read<ClimatePipeline>(data, "climate").Precipitation);
-						return hydrology;
-					}),
-				new Stage<BiomeType?[]>("biome.classification", "biome.land", "hydrology",
-					new[] { SculptingTerrainModule.TerrainFact, "climate.fields", "hydrology.fields" },
-					(data, cancellation) => BiomeClassifier.Classify(_ball, Terrain(data).Terrain,
-						Read<ClimatePipeline>(data, "climate"), Read<HydrologyPipeline>(data, "hydrology").Lakes, cancellation)),
-				new Stage<IndexPipeline>("index", "query.index", "hydrology",
-					new[] { SculptingTerrainModule.TerrainFact, "hydrology.fields" }, (data, _) =>
+				new PlateMovementModule(plan, _ball, frozen.Evolution, rotations == null ? seed.Surface : null),
+				new SculptingSurfaceTransportModule(_ball, oceanDepth, frozen.Evolution, accumulatePlateMotion: rotations == null),
+				new PlateMechanicsModule(_ball, frozen.Evolution),
+				new PlateTopologyModule(_ball),
+				new SculptingTerrainModule(_ball, frozen.Terrain, flexure, frozen.Evolution),
+				new WaterCycleSculptingModule(_ball, climateCoarse),
+				new SculptingErosionModule(_ball, frozen.Terrain, frozen.Evolution.StepYears, flexure),
+			};
+		var composer = new Composer(_ball);
+		var intermediateModules = new List<IWorldSculptingModule<WorldSculptingState, WorldSculptingModuleOutput>>(stateModules)
+		{
+			new ClimateSculptingModule(_ball, frozen.Climate, frozen.Seed, climateCoarse, includeOceanProjection: false),
+		};
+		_statePipeline = new(intermediateModules, composer);
+		var completeModules = new List<IWorldSculptingModule<WorldSculptingState, WorldSculptingModuleOutput>>(stateModules)
+			{
+				new ClimateSculptingModule(_ball, frozen.Climate, frozen.Seed, climateCoarse),
+				new HydrologySculptingModule(_ball),
+				new BiomeSculptingModule(_ball),
+				new Stage<IndexPipeline>("index", "query.index", HydrologySculptingModule.ModuleId,
+					new[] { SculptingErosionModule.TerrainFact, HydrologySculptingModule.HydrologyFact }, (data, _) =>
 					{
 						var index = new IndexPipeline();
-						index.Run(_ball, Terrain(data).Terrain, Read<HydrologyPipeline>(data, "hydrology").Rivers);
+						index.Run(_ball, Terrain(data).Terrain,
+							data.Read<HydrologySculptingModule.Result>(HydrologySculptingModule.ModuleId).Value.Rivers);
 						return index;
 					}),
-			}, new Composer(_ball));
+			};
+		var pipeline = new WorldSculptingPipeline<WorldSculptingState, WorldSculptingModuleOutput>(completeModules, composer);
 		_session = new WorldSculptingSession<WorldSculptingState, WorldSculptingModuleOutput>(seed, pipeline);
 	}
 
@@ -83,11 +81,12 @@ internal sealed class WorldSculptingGeneration
 		var round = _session.PrepareNext(cancellation, onModuleStarted);
 		var data = round.Data;
 		var terrain = Terrain(data);
-		var climate = Read<ClimatePipeline>(data, "climate");
-		var hydrology = Read<HydrologyPipeline>(data, "hydrology");
-		var index = Read<IndexPipeline>(data, "index");
+		var climate = data.Read<WaterCycleSculptingModule.Result>(WaterCycleSculptingModule.ModuleId).Climate;
+		var hydrology = data.Read<HydrologySculptingModule.Result>(HydrologySculptingModule.ModuleId).Value;
+		var index = ReadStage<IndexPipeline>(data, "index");
 		var facts = new WorldFacts(_ball, terrain.Plate, terrain.Terrain, climate, hydrology, index, null,
-			terrain.Surface.SeaLevelM, biomeByCell: Read<BiomeType?[]>(data, "biome.classification"),
+			terrain.Surface.SeaLevelM,
+			biomeByCell: data.Read<BiomeSculptingModule.Result>(BiomeSculptingModule.ModuleId).Value,
 			sculptingRoundIndex: round.Round.Index);
 		cancellation.ThrowIfCancellationRequested();
 		return new Candidate(round, new WorldGenSimulation.State(terrain.Plate, terrain.Terrain, climate, hydrology, index, facts));
@@ -95,9 +94,17 @@ internal sealed class WorldSculptingGeneration
 
 	internal void Commit(Candidate candidate) => _session.Commit(candidate.Round);
 
-	internal static PlateRotation[] BuildRotationPlan(Plate[] plates)
+	/// <summary>推进不发布的中间轮，完整保留下一轮所需状态；需要地图时调用 PrepareNext 生成完整轮。</summary>
+	internal void AdvanceState(CancellationToken cancellation, Action<string> onModuleStarted = null)
 	{
-		const double radiansPerRound = .10;
+		var round = _statePipeline.Prepare(_session.Current, checked(_session.CompletedRounds + 1), cancellation, onModuleStarted);
+		_session.Commit(round);
+	}
+
+	internal static PlateRotation[] BuildRotationPlan(Plate[] plates, EvolutionSpec evolution)
+	{
+		// 种子的无量纲角速度按与洋底冷却、薄片松弛相同的构造步长换算。
+		double radiansPerRound = PlateKinematics.RadiansPerOmegaStep(evolution);
 		var plan = new PlateRotation[plates.Length];
 		foreach (Plate plate in plates)
 		{
@@ -110,10 +117,10 @@ internal sealed class WorldSculptingGeneration
 		return plan;
 	}
 
-	static SculptingTerrainModule.Result Terrain(SculptingData data)
-		=> data.Read<SculptingTerrainModule.Result>(SculptingTerrainModule.ModuleId);
+	static SculptingErosionModule.Result Terrain(SculptingData data)
+		=> data.Read<SculptingErosionModule.Result>(SculptingErosionModule.ModuleId);
 
-	static T Read<T>(SculptingData data, string id) where T : class
+	static T ReadStage<T>(SculptingData data, string id) where T : class
 		=> data.Read<Stage<T>.Result>(id).Value;
 
 	internal sealed class Composer(Ball ball) : IWorldSculptingRoundComposer<WorldSculptingState, WorldSculptingModuleOutput>
@@ -121,13 +128,20 @@ internal sealed class WorldSculptingGeneration
 		public WorldSculptingState Compose(SculptingData data, CancellationToken cancellation)
 		{
 			var transport = data.Read<SculptingSurfaceTransportModule.Result>(SculptingSurfaceTransportModule.ModuleId);
+			var topology = data.Read<PlateTopologyModule.Result>(PlateTopologyModule.ModuleId);
 			var source = data.Source;
 			var surface = Terrain(data).Surface;
 			long profile = WorldBuildProfile.Start();
 			var elevations = SculptingElevationWriteback.Apply(ball, transport.SourceElevations, transport.Surface, surface,
-				transport.Plates, transport.ContactOwners, transport.SampledCells, transport.MissingLocalElevations, cancellation);
+				topology.Plates, transport.ContactOwners, transport.SampledCells, transport.MissingLocalElevations, cancellation,
+				transport.RequiresElevationRebase);
 			WorldBuildProfile.Mark(ref profile, "sculpting plate elevation writeback");
-			return new WorldSculptingState(source.WorldId, source.H3Resolution, source.Radius, transport.Plates, surface, elevations);
+			var states = source.ModuleStates;
+			foreach (string id in data.ReadableModuleIds)
+				if (data.Read<WorldSculptingModuleOutput>(id) is IWorldSculptingStateUpdate update)
+					states = update.ApplyTo(states);
+			return new WorldSculptingState(source.WorldId, source.H3Resolution, source.Radius,
+				topology.Plates, surface, elevations, states);
 		}
 	}
 

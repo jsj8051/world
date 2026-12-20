@@ -133,7 +133,7 @@ static partial class SeasonalCirculationExperiment
 
 		bool Report(string label, Vector3[][] low, Vector3[] free)
 		{
-			var rain = MonthlyClimate.ComputePrecipitationFromWind(grid, spec, warmth, worldSpec.Seed, low);
+			var rain = PrecipitationReplay.ComputeFromWind(grid, spec, warmth, worldSpec.Seed, low);
 			var ocean = ComputeOcean(free);
 			Console.WriteLine($"  Downstream {label}:");
 			PrintRain("all land", i => grid.Land[i]);

@@ -2,6 +2,7 @@ using System;
 using Godot;
 using World.Application.Pages;
 using World.Utils;
+using World.Runtime;
 
 namespace World.UI.Pages;
 
@@ -23,6 +24,7 @@ public partial class MainMenuView : Control, IMainMenuActions
 
 	public override void _Ready()
 	{
+		SimulationHost.From(this).EndSession();
 		_controller ??= new MainMenuController(this, () => GetTree().Quit());
 		var geography = this.Require<Button>(GeographyButtonPath, nameof(GeographyButtonPath));
 		var library = this.Require<Button>(LibraryButtonPath, nameof(LibraryButtonPath));
@@ -31,17 +33,17 @@ public partial class MainMenuView : Control, IMainMenuActions
 
 		geography.Pressed += () => _controller?.OpenGenerationConfig();
 		this.Require<Button>(CivilizationButtonPath, nameof(CivilizationButtonPath)).Pressed +=
-			() => _controller.OpenCivilizationConfig();
+			() => _controller.OpenCivilizationMaps();
 		library.Pressed += () => _controller?.OpenMapLibrary();
 		quit.Pressed += () => _controller.QuitApplication();
-		reason.Text = "文明模拟与游玩尚未实现。";
+		reason.Text = "游玩尚未实现。";
 	}
 
 	void IMainMenuActions.OpenGenerationConfig()
 		=> SceneReplacement.Replace(this, GenerationConfigView.Create());
 
-	void IMainMenuActions.OpenCivilizationConfig()
-		=> SceneReplacement.Replace(this, CivilizationConfigView.Create());
+	void IMainMenuActions.OpenCivilizationMaps()
+		=> SceneReplacement.Replace(this, MapLibraryView.Create(forCivilization: true));
 
 	void IMainMenuActions.OpenMapLibrary()
 		=> SceneReplacement.Replace(this, MapBrowsingHost.Create());

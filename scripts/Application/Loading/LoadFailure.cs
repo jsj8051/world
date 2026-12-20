@@ -2,7 +2,6 @@ using System;
 
 namespace World.Application.Loading;
 
-/// <summary>失败码、阶段与消息；只读，由流程转给提示层。</summary>
 internal sealed class LoadFailure
 {
 	internal const int MaxCodeLength = 64;

@@ -51,6 +51,13 @@ public sealed class EvolutionSpec
 	/// <summary>地幔密度（kg/m³）。出厂 3300，用于均衡换算。</summary>
 	public double MantleDensityKgM3 { get; set; } = 3300d;
 
+	/// <summary>浮力均衡下，每千米额外壳厚支撑的地表高差（米）。</summary>
+	internal double IsostaticMetersPerKm(CrustType crust)
+	{
+		double density = crust == CrustType.Continental ? ContinentalDensityKgM3 : OceanicDensityKgM3;
+		return 1000 * (MantleDensityKgM3 - density) / MantleDensityKgM3;
+	}
+
 	/// <summary>冷却沉降系数（m/√Ma）。出厂 350；只计相对参考年龄的增量。</summary>
 	public double CoolingDepthMPerSqrtMa { get; set; } = 350d;
 

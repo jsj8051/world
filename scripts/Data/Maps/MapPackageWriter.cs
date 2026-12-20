@@ -199,7 +199,6 @@ internal static class MapPackageWriter
 			climate.PressureMonthlyHpa.ToArray());
 		blocks.Add("climate/dry_month_mm", MapBlockElementType.F32, new[] { n }, climate.DryMonthMm.ToArray());
 		blocks.Add("climate/dry_month_index", MapBlockElementType.I32, new[] { n }, climate.DryMonthIndex.ToArray());
-		blocks.Add("climate/monsoon_strength", MapBlockElementType.F32, new[] { n }, climate.MonsoonStrength.ToArray());
 		blocks.Add("climate/ocean_current_direction", MapBlockElementType.F32, new[] { n, 3 },
 			climate.OceanCurrentDirection.ToArray());
 		blocks.Add("climate/ocean_current_warmth", MapBlockElementType.F32, new[] { n }, climate.OceanCurrentWarmth.ToArray());
@@ -209,6 +208,9 @@ internal static class MapPackageWriter
 		AddWind(blocks, "free", climate.FreeWind, n);
 
 		var rivers = snapshot.Hydrology.Rivers;
+		if (rivers.MonthlyDischargeM3s.Count > 0)
+			blocks.Add(GeographyManifest.MonthlyDischargeBlock, MapBlockElementType.F32,
+				new[] { GeographyManifest.MonthsPerYear, n }, rivers.MonthlyDischargeM3s.ToArray());
 		blocks.Add("hydrology/rivers/downstream", MapBlockElementType.I32, new[] { n }, rivers.Downstream.ToArray());
 		blocks.Add("hydrology/rivers/flow_accum", MapBlockElementType.I32, new[] { n }, rivers.FlowAccum.ToArray());
 		blocks.Add("hydrology/rivers/flow_accum_km2", MapBlockElementType.F64, new[] { n }, rivers.FlowAccumKm2.ToArray());

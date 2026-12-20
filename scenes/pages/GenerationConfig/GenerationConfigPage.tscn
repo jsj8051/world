@@ -8,7 +8,7 @@
 script = ExtResource("view")
 
 [node name="Title" parent="Card/Scroll/Workspace/Header" index="0"]
-text = "生成地图"
+text = "地理地图生成"
 
 [node name="Editor" parent="Card/Scroll/Workspace/Body/Settings/EditorSlot" instance=ExtResource("editor")]
 unique_name_in_owner = true

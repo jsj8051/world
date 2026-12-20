@@ -10,6 +10,28 @@ namespace World.Tests;
 /// <summary>地形阶段的地表口径：自由板偏置（离洋壳越远越高，海岸带不加，洋壳格恒 0）。</summary>
 static class TerrainTests
 {
+	internal static void InitialTerrainDoesNotAnticipateMotion()
+	{
+		var simulation = new WorldGenSimulation(2, 2);
+		var spec = new WorldSpec { Seed = 42, Layout = ContinentLayout.Earthlike };
+		var (moving, initial) = simulation.PrepareInitialSurface(spec, default);
+		spec.Plate.MinSpeed = spec.Plate.MaxSpeed = 0;
+		spec.Terrain.MountainPeakM = spec.Terrain.OldMountainHeightM = spec.Terrain.HillsHeightM = 0;
+		spec.Terrain.PlateauShieldHeightM = spec.Terrain.RiftShoulderHeightM = spec.Terrain.RiftDepthM = 0;
+		spec.Terrain.ArcIslandPeakM = spec.Terrain.TrenchDepthM = spec.Terrain.RidgeCrestRiseM = 0;
+		spec.Terrain.ErosionSteps = 0;
+		spec.Terrain.PlainsIncisionM = 0;
+		spec.Terrain.HypsometricGamma = 1;
+		var (still, baseline) = simulation.PrepareInitialSurface(spec, default);
+		Program.True(moving.PlateOfCell.SequenceEqual(still.PlateOfCell) && moving.Crust.Type.SequenceEqual(still.Crust.Type)
+			&& moving.Boundary.EdgeMotion.Any(speed => speed != 0) && still.Boundary.EdgeMotion.All(speed => speed == 0),
+			"对照组只改变运动与构造参数，保留相同的板块和地壳");
+		Program.True(initial.HeightM.SequenceEqual(baseline.HeightM) && initial.FinalLand.SequenceEqual(baseline.FinalLand),
+			"第 0 轮不能根据未来运动预制山脉、裂谷、岛弧和侵蚀");
+		Program.True(initial.FinalLand.Any(land => land) && initial.FinalLand.Any(land => !land),
+			"基础地表保留陆海分布");
+	}
+
 	/// <summary>10° 弧长（km）——单测里用固定格距，不依赖 H3。</summary>
 	static float EdgeKm => 6371f * 10f * MathF.PI / 180f;
 

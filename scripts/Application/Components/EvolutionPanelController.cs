@@ -28,12 +28,12 @@ internal sealed class EvolutionPanelController
 			EvolutionControlStatus.Paused => "暂停",
 			EvolutionControlStatus.Playing => "播放中",
 			EvolutionControlStatus.Seeking => "跳转中",
-			EvolutionControlStatus.Faulted => "雕刻失败，详情见输出",
+			EvolutionControlStatus.Faulted => "演化失败，详情见输出",
 			_ => "未初始化",
 		};
 		return new EvolutionPanelControls(
 			PlayEnabled: canStep,
-			PauseEnabled: status == EvolutionControlStatus.Playing,
+			PauseEnabled: status == EvolutionControlStatus.Playing || (status == EvolutionControlStatus.Seeking && !busy),
 			StepEnabled: canStep || canRecover,
 			StepText: canRecover ? "恢复" : "单轮",
 			JumpEnabled: canSeek,

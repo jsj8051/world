@@ -1,0 +1,33 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/UI/Pages/GeneratedMap/GeneratedMapView.cs" id="1_root"]
+[ext_resource type="PackedScene" path="res://scenes/components/MapViewer.tscn" id="2_viewer"]
+[ext_resource type="PackedScene" path="res://scenes/components/AppMenu.tscn" id="3_menu"]
+[ext_resource type="PackedScene" path="res://scenes/components/AppStatusBar.tscn" id="4_status"]
+[ext_resource type="Theme" path="res://themes/ui_app.tres" id="5_theme"]
+[ext_resource type="PackedScene" path="res://scenes/pages/MapLoading/MapLoadingPage.tscn" id="6_loading"]
+
+[node name="GeneratedMap" type="Node3D"]
+script = ExtResource("1_root")
+
+[node name="MapViewer" parent="." instance=ExtResource("2_viewer")]
+
+[node name="AppMenu" parent="." instance=ExtResource("3_menu")]
+visible = false
+
+[node name="TopBar" type="CanvasLayer" parent="."]
+layer = 5
+
+[node name="Title" type="Label" parent="TopBar"]
+offset_left = 112.0
+offset_top = 14.0
+offset_right = 490.0
+offset_bottom = 44.0
+theme = ExtResource("5_theme")
+theme_override_colors/font_color = Color(0.984, 0.961, 0.878, 1)
+theme_override_font_sizes/font_size = 22
+text = "地理地图"
+
+[node name="AppStatusBar" parent="." instance=ExtResource("4_status")]
+
+[node name="MapLoading" parent="." instance=ExtResource("6_loading")]

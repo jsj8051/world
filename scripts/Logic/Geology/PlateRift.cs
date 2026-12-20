@@ -1,135 +1,122 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Threading;
-using Godot;
-using World.Data;
-using World.H3Grid;
-using World.Utils;
 
 namespace World.Logic;
 
-/// <summary>把过大的活动板块沿低海拔裂带分成两块，并给两个碎片相反的分离方向。</summary>
-internal sealed class PlateRift(Ball ball)
+/// <summary>Budgeted fracture proposals from locally failed material, regardless of total plate area.</summary>
+internal sealed class PlateRift(PlateMechanicalMesh mesh)
 {
-	const double MaximumWorldFraction = .26;
-	const float FragmentTurnRadians = .055f;
-	internal sealed record Split(int ParentId, int ChildId, IReadOnlyList<SculptingPlateState> Plates);
-
-	internal Split TrySplit(SculptingPlateState[] plates, IReadOnlyList<PlateRotation> rotations,
-		int[] owners, float[] heights, CancellationToken cancellation)
+	internal sealed record Proposal(int ParentId, PlateRiftSeam.Division Division);
+	internal Proposal Find(IReadOnlyList<int> owners, PlateStressSolver.Field stress, float[] damage, CancellationToken cancellation)
 	{
-		var counts = new int[plates.Length];
-		foreach (int owner in owners) counts[owner]++;
-		int parent = -1;
-		int largestSize = Math.Max(1, (int)(owners.Length * MaximumWorldFraction));
-		for (int id = 0; id < plates.Length; id++)
+		if (!stress.Converged) return null;
+		var candidates = new Dictionary<int, PriorityQueue<int, (double Score, int Edge)>>();
+		for (int index = 0; index < mesh.Edges.Length; index++)
 		{
-			if (plates[id].IsExtinct || counts[id] <= largestSize) continue;
-			parent = id;
-			largestSize = counts[id];
+			if ((index & 4095) == 0) cancellation.ThrowIfCancellationRequested();
+			var edge = mesh.Edges[index];
+			if (owners[edge.First] != owners[edge.Second]) continue;
+			float failed = Math.Min(damage[edge.First], damage[edge.Second]);
+			if (failed < PlateMaterialFailure.FailureDamage) continue;
+			var normal = (mesh.Ball.CellDirs[edge.Second] - mesh.Ball.CellDirs[edge.First]).Normalized();
+			float tension = .5f * (stress.Stresses[stress.NodeOfCell[edge.First]].Normal(normal)
+				+ stress.Stresses[stress.NodeOfCell[edge.Second]].Normal(normal));
+			if (tension < .25f * PlateMaterialFailure.YieldStrainPerRound) continue;
+			int parent = owners[edge.First];
+			if (!candidates.TryGetValue(parent, out var queue)) candidates.Add(parent, queue = new());
+			queue.Enqueue(index, (failed * tension, -index));
+			if (queue.Count > 64) queue.Dequeue();
 		}
-		if (parent < 0) return null;
-
-		var parcel = new List<int>(largestSize);
-		for (int cell = 0; cell < owners.Length; cell++)
+		var ranked = new List<int>();
+		if (candidates.Count == 0) return null;
+		var depth = InteriorDepth(owners, candidates, cancellation);
+		var interior = new Dictionary<int, PriorityQueue<int, (double Score, int Edge)>>();
+		for (int index = 0; index < mesh.Edges.Length; index++)
 		{
-			if ((cell & 1023) == 0) cancellation.ThrowIfCancellationRequested();
-			if (owners[cell] != parent) continue;
-			parcel.Add(cell);
+			if ((index & 4095) == 0) cancellation.ThrowIfCancellationRequested();
+			var edge = mesh.Edges[index]; int parent = owners[edge.First];
+			if (parent != owners[edge.Second] || !candidates.ContainsKey(parent)
+				|| Math.Min(damage[edge.First], damage[edge.Second]) < PlateMaterialFailure.FailureDamage) continue;
+			var normal = (mesh.Ball.CellDirs[edge.Second] - mesh.Ball.CellDirs[edge.First]).Normalized();
+			float tension = .5f * (stress.Stresses[stress.NodeOfCell[edge.First]].Normal(normal)
+				+ stress.Stresses[stress.NodeOfCell[edge.Second]].Normal(normal));
+			if (tension <= .25f * PlateMaterialFailure.YieldStrainPerRound) continue;
+			if (!interior.TryGetValue(parent, out var queue)) interior.Add(parent, queue = new());
+			queue.Enqueue(index, (Math.Min(depth[edge.First], depth[edge.Second]), -index));
+			if (queue.Count > 8) queue.Dequeue();
 		}
-		var components = FindComponents(parcel, owners, parent, cancellation);
-		var main = components.MaxBy(component => component.Count);
-		if (main.Count < 2) return null;
-
-		var plate = plates[parent];
-		var motion = plate.RotationOverride ?? rotations[parent];
-		var pose = plate.Orientation;
-		var seed = ToVector(RotationOps.Apply(pose, plate.ReferenceSeed));
-		var center = Vector3.Zero;
-		foreach (int cell in main) center += ball.CellDirs[cell];
-		center = (center.LengthSquared() > 1e-6f ? center : seed).Normalized();
-		var turnVector = SculptingPlateTopology.TurnVector(motion);
-		var normal = turnVector.Cross(center);
-		if (normal.LengthSquared() < 1e-7f)
-			normal = (MathF.Abs(center.Y) < .9f ? Vector3.Up : Vector3.Right).Cross(center);
-		normal = normal.Normalized();
-		var division = new PlateRiftSeam(ball, main, owners, heights, cancellation).Find(center, normal);
-		if (division == null) return null;
-
-		int child = plates.Length;
-		var left = Vector3.Zero;
-		var right = Vector3.Zero;
-		foreach (int cell in main)
+		var plateCandidates = new List<(int Plate, List<int> Edges, double Score)>();
+		foreach (var item in candidates)
 		{
-			if (!division.ChildCells.Contains(cell)) left += ball.CellDirs[cell];
-			else
+			var edges = new List<int>(); double peak = 0;
+			while (item.Value.TryDequeue(out int edge, out var priority)) { edges.Add(edge); peak = priority.Score; }
+			edges.Reverse();
+			if (interior.TryGetValue(item.Key, out var inner))
 			{
-				right += ball.CellDirs[cell];
-				owners[cell] = child;
+				var inside = new List<int>(); while (inner.TryDequeue(out int index, out _)) inside.Add(index);
+				inside.Reverse(); edges.InsertRange(Math.Min(1, edges.Count), inside);
+			}
+			plateCandidates.Add((item.Key, edges, peak));
+		}
+		plateCandidates.Sort((a,b) => b.Score != a.Score ? b.Score.CompareTo(a.Score) : a.Plate.CompareTo(b.Plate));
+		// Round-robin by plate prevents one heavily loaded boundary from consuming every candidate slot.
+		for (int rank = 0; rank < 64; rank++)
+			foreach (var item in plateCandidates) if (rank < item.Edges.Count) ranked.Add(item.Edges[rank]);
+		var planners = new Dictionary<int, PlateRiftSeam>();
+		var internalEdges = new Dictionary<int, List<int>>();
+		var cells = new Dictionary<int, List<int>>();
+		foreach (int parent in candidates.Keys) { internalEdges.Add(parent, new()); cells.Add(parent, new()); }
+		for (int cell = 0; cell < owners.Count; cell++) if (cells.TryGetValue(owners[cell], out var list)) list.Add(cell);
+		for (int index = 0; index < mesh.Edges.Length; index++)
+		{
+			var edge = mesh.Edges[index];
+			if (owners[edge.First] == owners[edge.Second] && internalEdges.TryGetValue(owners[edge.First], out var list)) list.Add(index);
+		}
+		var selected = new List<int>();
+		foreach (int index in ranked)
+		{
+			var edge = mesh.Edges[index];
+			bool nearby = false;
+			foreach (int previous in selected)
+				if (owners[mesh.Edges[previous].First] == owners[edge.First]
+					&& mesh.Ball.CellDirs[mesh.Edges[previous].First].DistanceTo(mesh.Ball.CellDirs[edge.First]) < .1f) { nearby = true; break; }
+			if (nearby) continue;
+			selected.Add(index);
+			int parent = owners[edge.First];
+			if (!planners.TryGetValue(parent, out var planner))
+				planners.Add(parent, planner = new PlateRiftSeam(mesh, owners, stress, damage, cells[parent], internalEdges[parent], cancellation));
+			var division = planner.Find(index);
+			if (division != null) return new(parent, division);
+			if (selected.Count == 24) break;
+		}
+		return null;
+	}
+
+	int[] InteriorDepth(IReadOnlyList<int> owners, Dictionary<int, PriorityQueue<int, (double Score, int Edge)>> candidates,
+		CancellationToken cancellation)
+	{
+		var depth = new int[owners.Count]; Array.Fill(depth, -1);
+		var queue = new Queue<int>();
+		foreach (var edge in mesh.Edges)
+		{
+			if (owners[edge.First] == owners[edge.Second]) continue;
+			Seed(edge.First); Seed(edge.Second);
+		}
+		while (queue.TryDequeue(out int cell))
+		{
+			if ((cell & 4095) == 0) cancellation.ThrowIfCancellationRequested();
+			foreach (int neighbor in mesh.Ball.CellNeighbors[cell])
+			{
+				if (owners[neighbor] != owners[cell] || depth[neighbor] >= 0) continue;
+				depth[neighbor] = depth[cell] + 1; queue.Enqueue(neighbor);
 			}
 		}
-		var leftDirection = left.Normalized();
-		var rightDirection = right.Normalized();
-		foreach (var component in components)
+		return depth;
+		void Seed(int cell)
 		{
-			if (component == main) continue;
-			var direction = Vector3.Zero;
-			foreach (int cell in component) direction += ball.CellDirs[cell];
-			if (direction.Dot(rightDirection - leftDirection) <= 0) continue;
-			foreach (int cell in component) owners[cell] = child;
+			if (depth[cell] >= 0 || !candidates.ContainsKey(owners[cell])) return;
+			depth[cell] = 0; queue.Enqueue(cell);
 		}
-
-		var separationAxis = leftDirection.Cross(rightDirection);
-		if (separationAxis.LengthSquared() < 1e-6f) separationAxis = center.Cross(division.Normal);
-		var separation = separationAxis.Normalized() * FragmentTurnRadians;
-		var inverse = RotationOps.Inverse(pose);
-		var parentSeed = ReferenceSeed(left, center - division.Normal * .25f, inverse);
-		var childSeed = ReferenceSeed(right, center + division.Normal * .25f, inverse);
-		var splitPlates = new SculptingPlateState[child + 1];
-		Array.Copy(plates, splitPlates, child);
-		splitPlates[parent] = plate.WithFragmentMotion(parentSeed, SculptingPlateTopology.Rotation(parent, turnVector - separation));
-		splitPlates[child] = new SculptingPlateState(child, plate.Density, childSeed, pose)
-			.WithFragmentMotion(childSeed, SculptingPlateTopology.Rotation(child, turnVector + separation));
-		return new Split(parent, child, Array.AsReadOnly(splitPlates));
 	}
-
-	List<List<int>> FindComponents(List<int> parcel, int[] owners, int parent, CancellationToken cancellation)
-	{
-		var visited = new bool[owners.Length];
-		var components = new List<List<int>>();
-		var search = new Queue<int>();
-		foreach (int start in parcel)
-		{
-			if (visited[start]) continue;
-			var component = new List<int>();
-			components.Add(component);
-			visited[start] = true;
-			search.Enqueue(start);
-			while (search.TryDequeue(out int cell))
-			{
-				if ((component.Count & 1023) == 0) cancellation.ThrowIfCancellationRequested();
-				component.Add(cell);
-				foreach (int neighbor in ball.CellNeighbors[cell])
-				{
-					if (owners[neighbor] != parent || visited[neighbor]) continue;
-					visited[neighbor] = true;
-					search.Enqueue(neighbor);
-				}
-			}
-		}
-		return components;
-	}
-
-	static SpherePointD ReferenceSeed(Vector3 direction, Vector3 fallback, RotationD inverse)
-	{
-		if (direction.LengthSquared() < 1e-6f) direction = fallback;
-		double norm = Length(direction);
-		return RotationOps.Apply(inverse, new SpherePointD(direction.X / norm, direction.Y / norm, direction.Z / norm));
-	}
-
-	static double Length(Vector3 value)
-		=> Math.Sqrt((double)value.X * value.X + (double)value.Y * value.Y + (double)value.Z * value.Z);
-
-	static Vector3 ToVector(SpherePointD value) => new((float)value.X, (float)value.Y, (float)value.Z);
 }

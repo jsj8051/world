@@ -1,13 +1,8 @@
-// H3Native.cs —— Uber H3（v4.5.0，原生 C 库）的 P/Invoke 声明层。
-//
-// 只做「函数签名 ↔ 原生符号」的最小映射 + 原生库加载解析，不夹带逻辑；托管门面（参数校验、错误转异常）在 H3.cs。
-// 原生库：native/h3/h3.dll（MinGW 编译的 Release 版，运行期只依赖 KERNEL32 + UCRT，Win10+ 直接可加载；
-// 重编译步骤见 native/h3/rebuild.sh）。调用约定 cdecl（C 库默认）。
-// 数据结构与 h3api.h 逐字节一致：H3Index = uint64 格索引（含五边形，0 = 无效）；
-// LatLng = { double lat; double lng; }，单位是【弧度】——字段名没有单位后缀，h3api.h 定义为 radians；
-// CellBoundary 内联 verts[10]（五边形 5 + 5 边穿越），v4 起不是指针。
-//
-// 原文注释头（Apache-2.0，Uber）在 native/h3/h3api.h，这里的中文注释只补「我们怎么接的」。
+// H3 原生层 P/Invoke 声明：只做「函数签名 ↔ 原生符号」映射与原生库定位，不夹带逻辑（参数校验、错误转异常在 H3.cs）。
+// 原生库：native/h3/h3.dll（MinGW Release，运行期只依赖 KERNEL32 + UCRT，Win10+ 直接可加载；重编译见 native/h3/rebuild.sh）。
+// 调用约定 cdecl。数据结构与 h3api.h 逐字节一致：H3Index = uint64（含五边形，0 = 无效）；
+// LatLng 单位是弧度——字段名没有单位后缀，h3api.h 定义为 radians；CellBoundary 内联 verts[10]（五边形 5 + 5 边穿越）。
+// 上游原文注释（Apache-2.0）在 native/h3/h3api.h，这里只补「我们怎么接的」。
 
 using System;
 using System.IO;
@@ -31,8 +26,8 @@ namespace World.Utils.H3
         /// <summary>
         /// h3.dll 查找顺序（找到即返回句柄，全落空返回 Zero 让运行时走默认探测）：
         ///   1) 程序集输出目录（Godot 运行 = .godot/mono/temp/bin/Debug；测试宿主 = 测试工程输出目录），
-        ///      world.csproj 的 None+CopyToOutputDirectory 已把 native/h3/h3.dll 拷过去；
-        ///   2) Godot res:// 根目录（编辑器直跑、输出未及拷贝时的兜底）；
+        ///      World.Simulation.csproj 的 None+CopyToOutputDirectory 已把 native/h3/h3.dll 拷过去；
+        ///   2) 模拟程序集所在目录（宿主与模拟项目输出路径不同时）；
         ///   3) 环境变量 H3_NATIVE_PATH 指定的完整路径（测试 / 特殊部署的逃生门）。
         /// </summary>
         private static IntPtr Resolve(string libraryName, System.Reflection.Assembly assembly,
@@ -48,19 +43,11 @@ namespace World.Utils.H3
                 if (h != IntPtr.Zero) return h;
             }
 
-            // 2) Godot res:// 根目录（GlobalizePath 在非 Godot 宿主下会抛，用 try/catch 守住）
-            try
+            string assemblyDirectory = Path.GetDirectoryName(assembly.Location);
+            if (!string.IsNullOrEmpty(assemblyDirectory) && assemblyDirectory != baseDir)
             {
-                string resRoot = godotProjectRoot();
-                if (resRoot != null)
-                {
-                    IntPtr h = TryLoad(Path.Combine(resRoot, "native", "h3", Lib + ".dll"));
-                    if (h != IntPtr.Zero) return h;
-                }
-            }
-            catch
-            {
-                // 非 Godot 宿主（单测控制台）：忽略 res:// 分支
+                IntPtr h = TryLoad(Path.Combine(assemblyDirectory, Lib + ".dll"));
+                if (h != IntPtr.Zero) return h;
             }
 
             string env = Environment.GetEnvironmentVariable("H3_NATIVE_PATH");
@@ -77,15 +64,6 @@ namespace World.Utils.H3
         {
             return File.Exists(fullPath) ? NativeLibrary.Load(fullPath) : IntPtr.Zero;
         }
-
-        /// <summary>仅在 Godot 宿主下可用；取 res:// 在磁盘上的绝对路径。</summary>
-        private static string godotProjectRoot()
-        {
-            // 唯一碰 Godot API 的地方（非 Godot 宿主上调用会抛）
-            return Godot.ProjectSettings.GlobalizePath("res://");
-        }
-
-        // ── 数据类型（与 h3api.h 对齐） ──
 
         /// <summary>单个格子边界：顶点数 + 固定 10 个顶点。blittable，与 C 端 <c>CellBoundary</c> 逐字节一致
         /// （int 后有 4 字节填充，整体 168 字节），按值传引用零拷贝。</summary>
@@ -115,69 +93,56 @@ namespace World.Utils.H3
             }
         }
 
-        // ── 错误码（h3api.h H3ErrorCodes） ──
-
         internal const uint ESuccess = 0;
 
-        // ── 原始函数声明（只做签名映射） ──
-
-        // 经纬度 → 所在格子；坐标单位弧度，res 0–15
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         internal static extern uint latLngToCell(ref LatLng g, int res, out ulong h3);
 
-        // 格子 → 中心经纬度（弧度）
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         internal static extern uint cellToLatLng(ulong h3, out LatLng g);
 
-        // 格子 → 边界顶点（逆时针，弧度）
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         internal static extern uint cellToBoundary(ulong h3, out CellBoundary boundary);
 
-        // k-ring 理论最大格子数（含五边形畸变），用于为 out 数组分配合适大小
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         internal static extern uint maxGridDiskSize(int k, out long outSize);
 
-        // 安全 k-ring（自动绕过五边形；结果可能少于理论最大值，尾部以 0 填充）
+        // 安全 k-ring：自动绕过五边形；结果可能少于理论最大值，空槽填 0。
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         internal static extern uint gridDisk(ulong origin, int k, [In, Out] ulong[] outCells);
 
-        // 不安全 k-ring（假设无五边形；遇到五边形畸变返回 E_PENTAGON）
+        // 假设途经无五边形（更快）；遇畸变返回 E_PENTAGON。
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         internal static extern uint gridDiskUnsafe(ulong origin, int k, [In, Out] ulong[] outCells);
 
-        // 空心环（只有距离恰好为 k 的那一圈）的理论最大值
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         internal static extern uint maxGridRingSize(int k, out long outSize);
 
-        // 空心环（只有距离恰好为 k 的那一圈）
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         internal static extern uint gridRingUnsafe(ulong origin, int k, [In, Out] ulong[] outCells);
 
-        // 两格距离（单位 = 步数）
+        // 距离单位 = 步数
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         internal static extern uint gridDistance(ulong origin, ulong h3, out long distance);
 
-        // 连线含两端点；size 含端点
+        // 连线含两端点；size 也含端点
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         internal static extern uint gridPathCellsSize(ulong start, ulong end, out long size);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         internal static extern uint gridPathCells(ulong start, ulong end, [In, Out] ulong[] outCells);
 
-        // 父格（parentRes ≤ 当前 res）
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         internal static extern uint cellToParent(ulong h3, int parentRes, out ulong parent);
 
-        // 子格数量 / 子格数组（childRes ≥ 当前 res）
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         internal static extern uint cellToChildrenSize(ulong h3, int childRes, out long outSize);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         internal static extern uint cellToChildren(ulong h3, int childRes, [In, Out] ulong[] children);
 
-        // 中心子格（保证是父格的正中心那个孩子）
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         internal static extern uint cellToCenterChild(ulong h3, int childRes, out ulong child);
 
-        // 压缩：把能合并到同一父格的完整子格集压成一个父格。out 长度 = 输入长度，多余槽位填 0
+        // out 长度 = 输入长度，多余槽位填 0。
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         internal static extern uint compactCells([In] ulong[] h3Set, [In, Out] ulong[] compactedSet, long numHexes);
 
@@ -187,7 +152,7 @@ namespace World.Utils.H3
         internal static extern uint uncompactCells([In] ulong[] compactedSet, long numCompacted,
                                                    [In, Out] ulong[] outSet, long numOut, int res);
 
-        // 纯查询（返回 int，非错误码）
+        // 纯查询：返回 int，不是错误码
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         internal static extern int getResolution(ulong h3);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
@@ -199,7 +164,7 @@ namespace World.Utils.H3
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         internal static extern int isResClassIII(ulong h3);
 
-        // 邻居判断（int out：1=邻接 0=不邻接）
+        // int out：1 = 邻接，0 = 不邻接
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         internal static extern uint areNeighborCells(ulong origin, ulong destination, out int outIsNeighbor);
 
@@ -219,13 +184,13 @@ namespace World.Utils.H3
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         internal static extern uint getPentagons(int res, [In, Out] ulong[] outCells);
 
-        // 大圆距离（H3 官方口径，球面弧长）：两点经纬（弧度）→ km / 弧度
+        // 大圆距离（H3 官方口径，球面弧长）：入参经纬是弧度
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         internal static extern double greatCircleDistanceKm(ref LatLng a, ref LatLng b);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         internal static extern double greatCircleDistanceRads(ref LatLng a, ref LatLng b);
 
-        // 面积 / 边长（含五边形时需按格子精确算）
+        // 面积 / 边长：含五边形时须按格子精确算
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         internal static extern uint cellAreaKm2(ulong h3, out double area);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
@@ -233,7 +198,7 @@ namespace World.Utils.H3
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         internal static extern uint getHexagonEdgeLengthAvgKm(int res, out double length);
 
-        // 顶点 API（返回顶点索引，多格共享同一顶点 id → 便于无缝拼接渲染）
+        // 顶点索引在多格间共享，便于无缝拼接渲染
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]
         internal static extern uint cellToVertexes(ulong origin, [In, Out] ulong[] vertexes);
         [DllImport(Lib, CallingConvention = CallingConvention.Cdecl)]

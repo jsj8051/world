@@ -7,7 +7,6 @@ namespace World.Application.Pages;
 
 internal enum MapBrowserState { Idle, Loading, Building, Ready, Failed, Closed }
 
-/// <summary>拥有一次地图浏览：读取、事实装配、画面构建、就绪及退出。</summary>
 internal sealed class MapBrowserController : IDisposable
 {
 	// 各阶段的工作单位不同，按固定权重汇总为同一个进度估计。

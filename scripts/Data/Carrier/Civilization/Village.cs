@@ -1,18 +1,22 @@
 using System;
 
-namespace World.Data;
-
-/// <summary>A village identity and its H3 cell location, independent of rendering.</summary>
-public sealed class Village
+namespace World.Data
 {
-	public long Id { get; }
-	public ulong CellId { get; }
-
-	public Village(long id, ulong cellId)
+	/// <summary>A village identity, its H3 cell location and current population, independent of rendering.</summary>
+	public sealed class Village
 	{
-		if (id <= 0) throw new ArgumentOutOfRangeException(nameof(id));
-		if (cellId == 0) throw new ArgumentOutOfRangeException(nameof(cellId));
-		Id = id;
-		CellId = cellId;
+		public long Id { get; }
+		public ulong CellId { get; }
+		public int Population { get; }
+
+		public Village(long id, ulong cellId, int population = 0)
+		{
+			if (id <= 0) throw new ArgumentOutOfRangeException(nameof(id));
+			if (cellId == 0) throw new ArgumentOutOfRangeException(nameof(cellId));
+			if (population < 0) throw new ArgumentOutOfRangeException(nameof(population));
+			Id = id;
+			CellId = cellId;
+			Population = population;
+		}
 	}
 }

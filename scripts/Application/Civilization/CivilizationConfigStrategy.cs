@@ -4,7 +4,6 @@ using World.Data.Civilization;
 
 namespace World.Application.Civilization;
 
-/// <summary>文明配置策略：集中定义默认值、复制、校验与变更比较。</summary>
 internal sealed class CivilizationConfigStrategy : IConfigurationStrategy<CivilizationConfig>
 {
 	internal static readonly CivilizationConfigStrategy Instance = new();

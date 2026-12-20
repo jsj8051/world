@@ -11,13 +11,12 @@ namespace World.Logic;
 /// <summary>
 /// 陆壳高地的构造算子：给陆壳格算 <c>MountainM</c>（山带 + 老山 + 丘陵）与 <c>PlateauM</c>
 /// （高原底座）两样加性高度；洋壳格不参与，海底由 <see cref="OceanDepthOps"/> 定。
-/// 山带按 <see cref="BoundaryRole"/> 分档（陆×陆两侧宽带高山、陆×洋陆侧退后窄链、俯冲侧低矮增生楔），
+/// 山带按 <see cref="BoundaryRole"/> 分档（陆×陆两侧宽带高山、陆×洋陆侧退后窄链、俯冲侧低矮增生楔）；
 /// 陆×陆带宽随汇聚强度加宽、张裂带压低抬升；走向弯曲与 <see cref="SphericalFbmNoise.SampleRidged"/>
 /// 山脊骨架只改形状，不改峰高目标。
-/// 幅度走归一制：相对抬升的 P99.7 映射到 <see cref="TerrainSpec.MountainPeakM"/>；
-/// 归一在平滑之后做，故削毛刺不改峰高目标。高原底座是独立一层且沿海岸收掉，末步交
-/// <see cref="ErosionOps"/> 细化 + 虚拟侵蚀；本类只产构造高度，陆面噪声基底与“多深入大陆”的
-/// 大尺度值由 <see cref="LandFieldOps"/> 给。
+/// 幅度走归一制：相对抬升的 P99.7 映射到 <see cref="TerrainSpec.MountainPeakM"/>，归一在平滑之后做，
+/// 故削毛刺不改峰高目标。高原底座是独立一层且沿海岸收掉，末步交 <see cref="ErosionOps"/> 细化 + 虚拟侵蚀。
+/// 本类只产构造高度，陆面噪声基底与“多深入大陆”的大尺度值由 <see cref="LandFieldOps"/> 给。
 /// </summary>
 public static class HighlandOps
 {
@@ -45,10 +44,8 @@ public static class HighlandOps
 	const double HillsQtyHigh = 0.97;
 	const double AlongQtyLow = 0.55;
 	const double AlongQtyHigh = 0.85;
-	const double InlandQtyLow = 0.55;
-	const double InlandQtyHigh = 0.90;
-	const double ShieldQtyLow = 0.45;
-	const double ShieldQtyHigh = 0.85;
+	const double ShieldQtyLow = 0.77;
+	const double ShieldQtyHigh = 0.94;
 
 	/// <summary>分位抽样的样本上限（格集超过它就按步长抽样；只用于定阈值，不必全量排序）。</summary>
 	const int QuantileSampleCap = 262144;
@@ -70,10 +67,6 @@ public static class HighlandOps
 	}
 
 	/// <summary>构建陆壳高地场；洋壳格不参与。</summary>
-	/// <param name="landHeight">逐格陆面基底（常量基线 + 三档变化场；非陆壳格不用）。</param>
-	/// <param name="inland">大尺度场在陆面采样方向上的值（盾状台地判“多深入大陆”用）。</param>
-	/// <param name="boundaries">板块边界集（逐边两侧角色）。</param>
-	/// <param name="boundary">板块边界场（逐边运动 / 逐边角色；只读）。</param>
 	/// <param name="tectonic">逐通道构造影响场（与地图同一份）。</param>
 	public static Field Build(Ball ball, int seed, TerrainSpec spec, bool[] continental,
 		float[] landHeight, float[] inland, PlateBoundarySet boundaries,
@@ -97,14 +90,13 @@ public static class HighlandOps
 		var dirs = ball.CellDirs;
 		float seaM = seaLevelM ?? spec.SeaLevelM;
 
-		// ── ① 汇聚距离 / 强度 / 角色：全部由通道影响场现算，不再用 CellRole ──
+		// 汇聚距离 / 强度 / 角色：全部由通道影响场现算
 		(float[] convKm, float[] convStrength, BoundaryRole[] role) =
 			ConvergenceFields(n, boundaries, boundary, tectonic);
 
-		// ── ② 张裂带：ContinentalRift 通道（⑧ 用来压低抬升）──
+		// 张裂带：ContinentalRift 通道（合成时用来压低抬升）
 		TectonicInfluenceField rift = tectonic.Get(TectonicChannel.ContinentalRift);
 
-		// ── ③ 噪声场 ──
 		var ridge = new SphericalFbmNoise(
 			SeedDerivation.Derive(seed, SeedDerivation.Terrain_Ridge), spec.MountainRidgeWavelengthKm,
 			NoiseSampling.ClampRidgedOctaves(spec.MountainRidgeOctaves, spec.MountainRidgeWavelengthKm,
@@ -128,12 +120,11 @@ public static class HighlandOps
 			NoiseSampling.ClampOctaves(BeltWarpOctaves, BeltWarpWavelengthKm,
 				3.0 * SpatialScale.Of(ball).NeighborCenterKm));
 
-		// ── ④ 取原始噪声（冒头门要按各自的分布定阈值，故先存原始值、再折权重）──
-		var uplift = new float[n];   // 山带抬升（相对值，⑦ 才归一）
+		// 取原始噪声：冒头门要按各自的分布定阈值，故先存原始值、再折权重
+		var uplift = new float[n];   // 山带抬升（相对值，归一在平滑之后）
 		var oldRaw = new float[n];     // 老山脊（ridged）
 		var hillsRaw = new float[n];
 		var alongRaw = new float[n];   // 高原沿走向
-		var inlandRaw = new float[n];  // 大陆内部程度
 		var shieldRaw = new float[n];  // 盾状台地
 		var beltOffset = new float[n]; // 横向偏移（km）
 		float beltWarpKm = Math.Clamp(spec.MountainBeltWarpKm, 0f, 282f);
@@ -144,16 +135,17 @@ public static class HighlandOps
 			oldRaw[i] = oldRange.SampleRidged(dir);
 			hillsRaw[i] = hills.Sample(dir);
 			alongRaw[i] = along.Sample(dir);
-			inlandRaw[i] = inland[i];
-			shieldRaw[i] = shield.Sample(dir);
+			// 腹地与区域隆起共同决定盾状台地选址。分别截断后相乘会让两个高值区
+			// 恰好错开的大陆失去大部分台地，海面以下的陆架也不应参与选址。
+			shieldRaw[i] = inland[i] + shield.Sample(dir);
 			beltOffset[i] = beltWarpKm * beltWarp.Sample(dir);
 		});
 
 		float[] oldQ = Quantiles(n, oldRaw, i => continental[i], OldQtyLow, OldQtyHigh);
 		float[] hillsQ = Quantiles(n, hillsRaw, i => continental[i], HillsQtyLow, HillsQtyHigh);
 		float[] alongQ = Quantiles(n, alongRaw, i => continental[i], AlongQtyLow, AlongQtyHigh);
-		float[] inlandQ = Quantiles(n, inlandRaw, i => continental[i], InlandQtyLow, InlandQtyHigh);
-		float[] shieldQ = Quantiles(n, shieldRaw, i => continental[i], ShieldQtyLow, ShieldQtyHigh);
+		float[] shieldQ = Quantiles(n, shieldRaw, i => continental[i] && landHeight[i] > seaM,
+			ShieldQtyLow, ShieldQtyHigh);
 
 		// 就地把原始噪声折成权重场：本节之后这些数组（含 oldRaw / hillsRaw 别名）一律按权重读。
 		var oldWeight = oldRaw;        // 老山门 × 丘陵门：这一带本来就有起伏
@@ -166,11 +158,10 @@ public static class HighlandOps
 			oldWeight[i] = oldGate * MathOps.Smoothstep(hillsQ[0], hillsQ[1], hillsValue + 0.3f);
 			hillsWeight[i] = MathOps.Smoothstep(hillsQ[0], hillsQ[1], hillsValue);
 			alongRaw[i] = MathOps.Smoothstep(alongQ[0], alongQ[1], alongRaw[i]);
-			inlandRaw[i] = MathOps.Smoothstep(inlandQ[0], inlandQ[1], inlandRaw[i]);
 			shieldRaw[i] = MathOps.Smoothstep(shieldQ[0], shieldQ[1], shieldRaw[i]);
 		});
 
-		// ── ⑤ 山带（相对值；⑦ 才归一）──
+		// 山带（相对值，归一在平滑之后）
 		Parallel.For(0, n, i =>
 		{
 			if (!continental[i]) return;
@@ -225,14 +216,14 @@ public static class HighlandOps
 				* BandProfile(cd, centerKm, bandKm, asymmetry, skewPower) * mod;
 		});
 
-		// ── ⑥ 平滑（归一之前 ⇒ 削毛刺不改峰高目标）──
+		// 平滑在归一之前 ⇒ 削毛刺不改峰高目标
 		FieldBlurOps.Blur(ball, uplift, spec.MountainSmoothWeight, 1);
 
-		// ── ⑦ 归一：第 99.7 百分位 → MountainPeakM ──
+		// 归一：第 99.7 百分位 → MountainPeakM
 		float[] refQ = Quantiles(n, uplift, i => continental[i] && uplift[i] > 0f, 0.997);
 		float gain = refQ[0] > 0f ? spec.MountainPeakM / refQ[0] : 0f;
 
-		// ── ⑧ 合成：山带（已归一）+ 老山 + 丘陵，再被张裂带压低；高原底座另走一条 ──
+		// 合成：山带（已归一）+ 老山 + 丘陵，再被张裂带压低；高原底座另走一条
 		var mountain = new float[n];
 		var plateau = new float[n];
 		var subsidence = new float[n];
@@ -276,11 +267,11 @@ public static class HighlandOps
 					* MathOps.Smoothstep(spec.PlateauConvMin, spec.PlateauConvFull, cs)
 					* inBand * alongRaw[i];
 			}
-			pb += spec.PlateauShieldHeightM * shieldRaw[i] * inlandRaw[i];
+			pb += spec.PlateauShieldHeightM * shieldRaw[i];
 			plateau[i] = pb * MathOps.Smoothstep(0f, spec.PlateauCoastFadeM, landHeight[i] - seaM);
 		});
 
-		// ── ⑨ 山体细化 + 虚拟侵蚀：光滑的一堵墙 → 脊谷相间的山系 ──
+		// 山体细化 + 虚拟侵蚀：光滑的一堵墙 → 脊谷相间的山系
 		mountain = ErosionOps.Build(ball, seed, spec, continental, mountain);
 
 		FieldBlurOps.Blur(ball, plateau, FieldBlurOps.NeighborMeanWeight, spec.PlateauSmoothPasses);

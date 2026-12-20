@@ -33,6 +33,8 @@ internal sealed class MapCatalogController
 
 	internal IReadOnlyList<MapCatalogEntry> Entries => _entries;
 	internal int SelectedIndex => _selectedIndex;
+	internal MapCatalogEntry? SelectedEntry
+		=> TryGetSelected(out MapCatalogEntry entry) ? entry : null;
 	internal bool CanLoad => TryGetSelected(out MapCatalogEntry entry)
 		&& entry.Status == MapProbeStatus.HeaderReadable;
 	internal string DetailText => TryGetSelected(out MapCatalogEntry entry)
@@ -42,7 +44,6 @@ internal sealed class MapCatalogController
 	internal bool StatusVisible => !string.IsNullOrEmpty(_status);
 	internal bool StatusIsError => _statusIsError;
 
-	/// <summary>重新读取存档目录并探测每个候选包；读取失败转成页面状态文字。</summary>
 	internal void Refresh()
 	{
 		try
@@ -52,7 +53,7 @@ internal sealed class MapCatalogController
 				entries.Add(CreateEntry(candidate));
 			_entries = entries;
 			if (_selectedIndex >= _entries.Count) _selectedIndex = -1;
-			SetStatus(_entries.Count == 0 ? "地图库为空。请先在地理演化页保存地图。" : null);
+			SetStatus(_entries.Count == 0 ? "地图库为空。请先从主界面生成地理地图，再从菜单保存地图。" : null);
 		}
 		catch (Exception error)
 		{

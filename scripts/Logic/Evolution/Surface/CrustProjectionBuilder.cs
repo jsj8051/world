@@ -188,9 +188,8 @@ internal static class CrustProjectionBuilder
 	static double HeightArea(in CrustSlot slot, EvolutionSpec spec, double timeMa, bool ocean)
 	{
 		if (slot.Area == 0) return 0;
-		double density = ocean ? spec.OceanicDensityKgM3 : spec.ContinentalDensityKgM3;
-		double isostatic = (slot.Volume - slot.ReferenceThicknessArea) * 1000
-			* (spec.MantleDensityKgM3 - density) / spec.MantleDensityKgM3;
+		double isostatic = (slot.Volume - slot.ReferenceThicknessArea)
+			* spec.IsostaticMetersPerKm(ocean ? CrustType.Oceanic : CrustType.Continental);
 		double cooling = 0;
 		if (ocean)
 		{

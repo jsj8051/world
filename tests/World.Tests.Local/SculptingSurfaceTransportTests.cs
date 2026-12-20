@@ -55,6 +55,8 @@ static class SculptingSurfaceTransportTests
 			.Where(cell => result.Contacts[cell] == SculptingCrustContact.ContinentalMargin).ToArray();
 		Program.True(overlap.Length > 0 && overlap.All(cell => surface.CrustTypes[cell] == CrustType.Continental
 			&& relief.HeightM[cell] > surface.HeightM[cell]), "较密的陆壳在陆洋碰撞时也应保留并隆起");
+		Program.True(overlap.Any(cell => Math.Abs(relief.BaseHeightM[cell] - surface.BaseHeightM[cell]) < .01f
+			&& relief.HeightM[cell] > relief.BaseHeightM[cell] + 1), "活动陆缘弧抬升地表，保持板块基底独立");
 		CheckSampling(ball, result, source.Surface);
 		var sampled = result.SampledCells.Where(sample => sample >= 0).ToArray();
 		Program.True(sampled.Length > sampled.Distinct().Count(), "反向采样允许复用旧格，无需一对一分配");
@@ -83,13 +85,50 @@ static class SculptingSurfaceTransportTests
 			float height = initial.HeightM[sample];
 			var stencil = ball.CellNeighbors[sample].Where(neighbor =>
 				initial.PlateOfCell[neighbor] == initial.PlateOfCell[sample]
-				&& initial.CrustTypes[neighbor] == initial.CrustTypes[sample]
-				&& (initial.HeightM[neighbor] > initial.SeaLevelM) == (height > initial.SeaLevelM))
+				&& initial.CrustTypes[neighbor] == initial.CrustTypes[sample])
 				.Select(neighbor => initial.HeightM[neighbor]).Append(height);
-			float actual = transport.Surface.HeightM[target];
+			float actual = transport.Surface.BaseHeightM[target];
 			Program.True(actual >= stencil.Min() && actual <= stencil.Max(),
-				"重建高程限制在同板块、同壳型、同海陆的来源邻域内");
+				"均衡升降前的基底高程限制在同板块、同壳型的来源邻域内");
 		}
+	}
+
+	internal static void CoastFollowsSubCellMotion()
+	{
+		var ball = new Ball(2, 2);
+		int count = ball.CellIds.Length;
+		const int rounds = 40;
+		const double angle = .004;
+		const float sea = 75;
+		var owners = new int[count];
+		var crust = Enumerable.Repeat(CrustType.Continental, count).ToArray();
+		var provinces = new[] { new CrustProvince(0, CrustType.Continental, 0, 0, count) };
+		var initial = ball.CellDirs.Select(point => sea + 2000 * point.X).ToArray();
+		var height = initial;
+		// 模拟局部形变时每步重建参考地表。单次回溯都在原格内，累计转角则跨越多格。
+		for (int round = 0; round < rounds; round++)
+		{
+			var surface = new SculptingSurfaceState(ball.Res, ball.CellIds, owners, height, crust, owners, provinces,
+				new[] { RotationD.Identity }, sea);
+			var sampler = new SculptingElevationSampler(ball, PlateElevationState.FromSurface(surface, default));
+			height = new float[count];
+			for (int i = 0; i < count; i++)
+			{
+				var origin = ball.CellDirs[i].Rotated(Vector3.Up, -(float)angle);
+				Program.True(sampler.TrySample(0, crust[i], origin, i, out height[i]), "完整陆壳球面不能缺样");
+			}
+		}
+		int emerged = 0, submerged = 0;
+		for (int i = 0; i < count; i++)
+		{
+			var point = ball.CellDirs[i];
+			double expected = sea + 2000 * (point.X * Math.Cos(rounds * angle) - point.Z * Math.Sin(rounds * angle));
+			Program.Near(height[i], expected, 1, "多次小位移后的岸坡应贴近解析解");
+			Program.True((height[i] > sea) == (expected > sea), "岸线位置由搬运后的高度决定");
+			if (height[i] > sea && initial[i] <= sea) emerged++;
+			if (height[i] <= sea && initial[i] > sea) submerged++;
+		}
+		Program.True(emerged > 0 && submerged > 0, "岸线平移时应同时有露出和淹没");
 	}
 
 	internal static void RigidRotationPreservesRidgeRelief()
@@ -221,10 +260,11 @@ static class SculptingSurfaceTransportTests
 		SculptingSurfaceTransportModule.Result transport, SculptingSurfaceState edited = null)
 	{
 		var surface = edited ?? transport.Surface;
+		var plates = source.Plates.Select((plate, id) => plate.WithOrientation(surface.SampledPlateOrientations[id])).ToArray();
 		var elevations = SculptingElevationWriteback.Apply(ball, transport.SourceElevations, transport.Surface,
-			surface, transport.Plates, transport.ContactOwners, transport.SampledCells, transport.MissingLocalElevations,
+			surface, plates, transport.ContactOwners, transport.SampledCells, transport.MissingLocalElevations,
 			CancellationToken.None);
-		return new WorldSculptingState(source.WorldId, ball.Res, ball.Radius, transport.Plates, surface, elevations);
+		return new WorldSculptingState(source.WorldId, ball.Res, ball.Radius, plates, surface, elevations);
 	}
 
 	internal static void ContinentalOverlapKeepsBothSides()
@@ -251,7 +291,7 @@ static class SculptingSurfaceTransportTests
 		Program.True(collisions.Select(cell => moved.ContactOwners[cell]).Distinct().Count() == 2,
 			"陆陆碰撞在重叠区域两侧各保留一块板，形成缝合线");
 		Program.True(collisions.All(cell => moved.SampledCells[cell] >= 0)
-			&& collisions.Any(cell => terrain.Surface.HeightM[cell] > moved.Surface.HeightM[cell])
+			&& collisions.Any(cell => terrain.Surface.HeightM[cell] > moved.Surface.BaseHeightM[cell])
 			&& moved.Surface.CrustTypes.All(type => type == CrustType.Continental),
 			"沿大陆缝合线抬升保留下来的地表");
 	}
@@ -268,7 +308,7 @@ static class SculptingSurfaceTransportTests
 		};
 		var plan = new[] { new PlateRotation(0, axis, .2), new PlateRotation(1, axis, -.2) };
 
-		SculptingData Open(CrustType type, float height)
+		SculptingData Open(CrustType type, float height, TerrainSpec spec = null)
 		{
 			bool continental = type == CrustType.Continental;
 			var provinces = continental ? new[] { new CrustProvince(0, type, 0, owners[0], owners.Length) }
@@ -278,7 +318,7 @@ static class SculptingSurfaceTransportTests
 				Enumerable.Repeat(continental ? 0 : -1, owners.Length), provinces,
 				plates.Select(plate => plate.Orientation), 0);
 			var source = new WorldSculptingState(Guid.NewGuid(), ball.Res, ball.Radius, plates, surface);
-			return Run(ball, source, plan);
+			return Run(ball, source, plan, spec);
 		}
 
 		var land = Open(CrustType.Continental, 600);
@@ -287,9 +327,20 @@ static class SculptingSurfaceTransportTests
 		var landRifts = Enumerable.Range(0, owners.Length)
 			.Where(cell => landTransport.Contacts[cell] == SculptingCrustContact.ContinentalStretch).ToArray();
 		Program.True(landRifts.Length > 0 && landTransport.Surface.CrustTypes.All(type => type == CrustType.Continental)
-			&& landRifts.All(cell => landTerrain.Surface.HeightM[cell] > 0)
+			&& landRifts.Any(cell => landTransport.SampledCells[cell] < 0 && landTerrain.Surface.HeightM[cell] < 0)
+			&& landRifts.All(cell => landTransport.Surface.BaseHeightM[cell] == 600)
 			&& landRifts.Any(cell => landTerrain.Surface.HeightM[cell] < landTransport.Surface.HeightM[cell]),
-			"露出的陆壳沿真正的张开带下切成裂谷，保留陆壳与高程连续性");
+			"强拉伸形成可淹没的陆壳裂谷，保留陆壳与连续基底");
+
+		var noRiftRelief = Open(CrustType.Continental, 600, new TerrainSpec { VerticalScale = 1, RiftDepthM = 0 })
+			.Read<SculptingTerrainModule.Result>(SculptingTerrainModule.ModuleId).Surface;
+		Program.True(landRifts.Any(i => landTerrain.Surface.HeightM[i] < noRiftRelief.HeightM[i] - 1),
+			"当轮活动断陷仍有地形响应");
+		Program.True(landRifts.Any(i => noRiftRelief.HeightM[i] < 600 && noRiftRelief.ContinentalCrust[i].ThicknessAnomalyKm(
+			35, SpatialScale.ExactCellAreaKm2(ball.CellIds[i])) < 0), "关闭额外断陷后仍保留陆壳减薄带来的沉降");
+		Program.True(Enumerable.Range(0, owners.Length).All(i =>
+			Math.Abs(landTerrain.Surface.BaseHeightM[i] - landTransport.Surface.BaseHeightM[i]) < .001),
+			"裂谷及两岸的额外断陷不能写入下一轮基底");
 
 		CheckNewSeafloor(Open(CrustType.Oceanic, -600));
 		CheckNewSeafloor(Open(CrustType.Continental, -600));
@@ -308,11 +359,36 @@ static class SculptingSurfaceTransportTests
 		}
 	}
 
-	static SculptingData Run(Ball ball, WorldSculptingState source, PlateRotation[] rotations)
+	internal static void StrikeSlipDoesNotCreateNewSurface()
+	{
+		var ball = new Ball(2, 2f);
+		var axis = new SpherePointD(1, 0, 0);
+		int count = ball.CellIds.Length;
+		int[] owners = ball.CellDirs.Select(direction => direction.X > 0 ? 0 : 1).ToArray();
+		var plates = new[]
+		{
+			new SculptingPlateState(0, 3, new SpherePointD(1, 0, 0), RotationD.Identity),
+			new SculptingPlateState(1, 3, new SpherePointD(-1, 0, 0), RotationD.Identity),
+		};
+		var surface = new SculptingSurfaceState(ball.Res, ball.CellIds, owners,
+			Enumerable.Repeat(-2400f, count), Enumerable.Repeat(CrustType.Oceanic, count),
+			Enumerable.Repeat(-1, count), Array.Empty<CrustProvince>(),
+			plates.Select(plate => plate.Orientation), -1000f);
+		var source = new WorldSculptingState(Guid.NewGuid(), ball.Res, ball.Radius, plates, surface);
+		var moved = ReadTransport(Run(ball, source,
+			new[] { new PlateRotation(0, axis, .1), new PlateRotation(1, axis, -.1) }));
+		Program.True(moved.SampledCells.All(sample => sample >= 0)
+			&& moved.Contacts.All(contact => contact is not (SculptingCrustContact.OceanSpreading
+				or SculptingCrustContact.ContinentalStretch)),
+			"纯剪切留下的采样漏格由相邻地表继承，不填成新洋壳或裂谷");
+	}
+
+	static SculptingData Run(Ball ball, WorldSculptingState source, PlateRotation[] rotations, TerrainSpec spec = null)
 	{
 		var data = RunTransport(ball, source, rotations, 1);
-		var terrain = new SculptingTerrainModule(ball, new TerrainSpec { VerticalScale = 1 });
-		data.BeginModule(SculptingTerrainModule.ModuleId, new[] { PlateMovementModule.ModuleId, SculptingSurfaceTransportModule.ModuleId });
+		var terrain = new SculptingTerrainModule(ball, spec ?? new TerrainSpec { VerticalScale = 1 });
+		PlateRoundTestSteps.ResolveTopology(data, ball);
+		data.BeginModule(SculptingTerrainModule.ModuleId, new[] { PlateMovementModule.ModuleId, SculptingSurfaceTransportModule.ModuleId, PlateTopologyModule.ModuleId });
 		terrain.Execute(data, CancellationToken.None);
 		data.CloseModule();
 		return data;

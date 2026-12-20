@@ -1,35 +1,39 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading.Tasks;
 using World.Utils;
 using World.Utils.H3;
 using Godot;
 
 // H3 球面网格数据层（纯数据可单测）：res 网格的静态拓扑与几何，一次构建永久只读。
-// 消费方（世界生成 / 表现层）持只读引用：场数组按下标与 CellIds 对齐。
+// 消费方（世界生成 / 表现层）持只读引用，场数组按下标与 CellIds 对齐。
 // res 即 H3 res（res0 = 122 个基底格，逐级 CellToChildren 展开）；格子总数 = 2 + 120·7^res。
 namespace World.H3Grid
 {
 	public class Ball
 	{
-		// 字段（全部 private，构建期写入，之后只读）
+		// 全部 private：构建期写入，之后只读
 		ulong[] _cellIds;
-		BallVertices _vertices;                 // 顶点侧（角）：id 表 + 坐标 + 反查
-		Vector3[] _cellCenters;                 // 格心坐标（与 _cellIds 一一对应）
-		Vector3[] _cellDirs;                    // 格心单位方向（= 格心归一化；构造期算一次共享）
-		int[][] _cellNeighbors;                 // 邻接表：每格一串邻居下标（六边形 6 / 五边形 5）
+		Lazy<double[]> _exactAreasKm2;
+		BallVertices _vertices;
+		Vector3[] _cellCenters;                 // 与 _cellIds 一一对应
+		Vector3[] _cellDirs;                    // = 格心归一化，构造期算一次全场共享
+		int[][] _cellNeighbors;
 		Dictionary<ulong, int> _cellIdToIndex;
 
 		public ulong[] CellIds => _cellIds;
+		/// <summary>与当前格号顺序一致的 H3 真实面积，仅在物理模块需要时计算一次。</summary>
+		internal ReadOnlySpan<double> ExactCellAreasKm2 => _exactAreasKm2.Value;
 		/// <summary>顶点侧（角）：唯一顶点表 / 坐标 / id 反查。
-		/// 生产侧消费者只有 <c>H3TerrainSampler</c>（渲染取角点走 <c>CellQuery</c> 现算，不用本表）。</summary>
+		/// 采样器和同分辨率的格面共用这张顶点表。</summary>
 		public BallVertices Vertices => _vertices;
 		public Vector3[] CellCenters => _cellCenters;
 		public Vector3[] CellDirs => _cellDirs;
 		public int[][] CellNeighbors => _cellNeighbors;
-		public BallGeoIndex Geo { get; private set; }   // 逐格经纬度索引（CellDirs 的纯函数缓存）
-		public int Res { get; }   // 分辨率档（拾取 LatLngToCell / 重染用，构造即定）
-		public float Radius { get; }   // 球半径（格心/顶点坐标同尺度；边界链浮起等派生几何用）
+		public BallGeoIndex Geo { get; private set; }   // CellDirs 的纯函数缓存
+		public int Res { get; }
+		public float Radius { get; }   // 格心与顶点同尺度
 
 		public Ball(int res, float radius)
 		{
@@ -61,6 +65,7 @@ namespace World.H3Grid
 
 		void BuildGeometry(float radius)
 		{
+			_exactAreasKm2 = new Lazy<double[]>(MeasureCellAreas);
 			BuildVertexIds(radius);
 			BuildCellCenters(radius);
 			BuildCellDirs();
@@ -69,16 +74,31 @@ namespace World.H3Grid
 			Geo = new BallGeoIndex(this);   // 依赖 CellDirs，排在它之后
 		}
 
+		double[] MeasureCellAreas()
+		{
+			var area = new double[_cellIds.Length];
+			int blocks = Math.Clamp(area.Length / 16384, 1, Math.Min(System.Environment.ProcessorCount, 8));
+			if (blocks == 1) Measure(0);
+			else Parallel.For(0, blocks, Measure);
+			return area;
+
+			void Measure(int block)
+			{
+				int end = (block + 1) * area.Length / blocks;
+				for (int i = block * area.Length / blocks; i < end; i++)
+					area[i] = SpatialScale.ExactCellAreaKm2(_cellIds[i]);
+			}
+		}
+
 		// 全球取格：122 个基底格各自的子孙拼接（总数 = GetNumCells）。
 		void BuildCellIds(int res) =>
 			_cellIds = H3.GetRes0Cells().SelectMany(b => H3.CellToChildren(b, res)).ToArray();
 
-		// 顶点侧一次性构建：全唯一顶点去重 + 排序（→ 确定性）+ 坐标 + 反查，三项收进 BallVertices。
+		// 去重 + 升序排序（保证网格可复现）。
 		void BuildVertexIds(float radius) =>
 			_vertices = new BallVertices(
 				_cellIds.SelectMany(H3.CellToVertexes).Distinct().OrderBy(x => x).ToArray(), radius);
 
-		// 格心坐标：cell id → 经纬度 → ECEF × radius（内容模拟的 Voronoi 距离 / 板块旋转都查它）。
 		void BuildCellCenters(float radius) =>
 			_cellCenters = _cellIds
 				.Select(c => CoordUtil.LatLngToSphere(H3.CellToLatLng(c), radius)).ToArray();
@@ -91,12 +111,11 @@ namespace World.H3Grid
 			for (int i = 0; i < _cellCenters.Length; i++) _cellDirs[i] = _cellCenters[i].Normalized();
 		}
 
-		// 格 id → 格下标映射（邻接构建 + 显示层按 cell id 查内容场用）。
+		// 格 id → 格下标映射。
 		void BuildCellIdToIndex() =>
 			_cellIdToIndex = _cellIds.Select((id, i) => (id, i)).ToDictionary(t => t.id, t => t.i);
 
-		// 邻接表构建：逐格 GridDisk(k=1)（含自身）→ 剔自身 → 按 id 排序（H3 不保证输出顺序，
-		// 排序保证确定性）→ 字典翻译成下标。这张表是内容模拟一切邻域运算的地基。
+		// H3 不保证 GridDisk 的输出顺序，排序保证确定性。
 		void BuildNeighbors()
 		{
 			_cellNeighbors = new int[_cellIds.Length][];
@@ -111,13 +130,15 @@ namespace World.H3Grid
 			}
 		}
 
-		/// <summary>顶点 id → 顶点数组下标（转调 <c>Vertices</c>，消费方仍只认 <c>Ball</c>）。</summary>
+		/// <summary>顶点 id → 顶点数组下标（消费方仍只认 <c>Ball</c>）。</summary>
 		public int VertexIndexOf(ulong vertexId) => _vertices.IndexOf(vertexId);
+
+		public bool TryGetCellIndex(ulong cellId, out int index) => _cellIdToIndex.TryGetValue(cellId, out index);
 
 		/// <summary>格 id → 格数组下标（显示层按 cell id 查内容场用；查不到即抛）。</summary>
 		public int CellIndexOf(ulong cellId)
 		{
-			if (_cellIdToIndex.TryGetValue(cellId, out int idx)) return idx;
+			if (TryGetCellIndex(cellId, out int idx)) return idx;
 			throw new InvalidOperationException($"格子 {H3.H3ToString(cellId)} 不在格子表");
 		}
 	}

@@ -31,7 +31,7 @@ $mapsDir = Join-Path $root 'userdata\saves'
 $latest = Get-ChildItem -Path $mapsDir -Filter '*.wmap' -ErrorAction SilentlyContinue |
     Sort-Object LastWriteTime -Descending | Select-Object -First 1
 if (-not $latest) {
-    Write-Host '（尚无 .wmap；请先在游戏里 主界面 → 地理演化 → 菜单 → 保存地图）'
+    Write-Host '（尚无 .wmap；请先在游戏里 主界面 → 地理地图生成 → 生成 → 菜单 → 保存地图）'
     exit 0
 }
 if (-not $GodotExe -or -not (Test-Path $GodotExe)) {

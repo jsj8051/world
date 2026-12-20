@@ -8,7 +8,6 @@ public sealed class CrustField
     public static readonly CrustField Empty =
         new(Array.Empty<CrustType>(), Array.Empty<int>(), Array.Empty<CrustProvince>());
 
-    /// <summary>逐格壳型。</summary>
     public CrustType[] Type { get; }
     /// <summary>逐格陆壳省编号；洋壳 = −1。</summary>
     public int[] ProvinceId { get; }

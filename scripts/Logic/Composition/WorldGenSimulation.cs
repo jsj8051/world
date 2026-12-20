@@ -3,6 +3,7 @@ using System.Threading;
 using World.Data;
 using World.Data.Work;
 using World.H3Grid;
+using World.Utils;
 
 namespace World.Logic;
 
@@ -41,19 +42,49 @@ public sealed class WorldGenSimulation : IWorldFactsSource
 
 	internal (PlatePipeline Plate, TerrainPipeline Terrain) PrepareInitialSurface(WorldSpec spec, CancellationToken cancellation)
 	{
+		long timing = WorldBuildProfile.Start();
 		cancellation.ThrowIfCancellationRequested();
 		Signal?.Invoke(WorkSignal.Started("plate", "初始化板块"));
 		var plate = new PlatePipeline();
 		plate.Run(Ball, spec);
 		Signal?.Invoke(WorkSignal.Unit("plate", "板块", 1, 1));
+		WorldBuildProfile.Mark(ref timing, "initial plate");
 
 		cancellation.ThrowIfCancellationRequested();
 		Signal?.Invoke(WorkSignal.Started("terrain", "塑造初始地表"));
 		var terrain = new TerrainPipeline();
-		terrain.Run(Ball, spec.Seed, spec.Terrain, plate.PlateOfCell, plate.Plates, plate.Crust,
-			plate.Boundaries, plate.Boundary, plate.LandBaseDropM);
+		terrain.Initialize(Ball, spec, plate);
 		Signal?.Invoke(WorkSignal.Unit("terrain", "地形", 1, 1));
+		WorldBuildProfile.Mark(ref timing, "initial terrain");
 		return (plate, terrain);
+	}
+
+	/// <summary>为第 0 轮装配可发布、可保存的地图。只读基础地表，不结算任何演化步长。</summary>
+	internal State PrepareInitialWorld(WorldSpec spec, CancellationToken cancellation)
+	{
+		var (plate, terrain) = PrepareInitialSurface(spec, cancellation);
+		float sea = spec.Terrain.SeaLevelM;
+		cancellation.ThrowIfCancellationRequested();
+		Signal?.Invoke(WorkSignal.Started("climate", "计算初始气候"));
+		var climate = new ClimatePipeline();
+		var coarse = Ball.Res > 2 ? CoarseLayer.Parent(Ball, 2) : null;
+		climate.Run(Ball, terrain, sea, spec.Climate, spec.Seed, cancellation, coarse);
+		Signal?.Invoke(WorkSignal.Unit("climate", "初始气候", 1, 1));
+
+		cancellation.ThrowIfCancellationRequested();
+		Signal?.Invoke(WorkSignal.Started("hydrology", "建立排水路径"));
+		var hydrology = new HydrologyPipeline();
+		hydrology.Initialize(Ball, terrain, sea);
+		Signal?.Invoke(WorkSignal.Unit("hydrology", "排水路径", 1, 1));
+
+		cancellation.ThrowIfCancellationRequested();
+		Signal?.Invoke(WorkSignal.Started("index", "建立地图索引和群系"));
+		var index = new IndexPipeline();
+		index.Run(Ball, terrain, hydrology.Rivers);
+		var facts = new WorldFacts(Ball, plate, terrain, climate, hydrology, index, null, sea, sculptingRoundIndex: 0);
+		Signal?.Invoke(WorkSignal.Unit("index", "地图索引和群系", 1, 1));
+		cancellation.ThrowIfCancellationRequested();
+		return new State(plate, terrain, climate, hydrology, index, facts);
 	}
 
 	internal void Publish(State state) => _state = state;

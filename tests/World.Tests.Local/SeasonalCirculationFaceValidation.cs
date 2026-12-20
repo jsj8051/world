@@ -152,13 +152,13 @@ static partial class SeasonalCirculationExperiment
 			$"parent net {maxParentResidual:E2}, shared crossings {maxCrossingError:E2}. " +
 			$"Fine crossings without a corresponding coarse edge: {transport.UnmatchedCrossingCount}.");
 		Console.WriteLine($"  Boundary curl solid-body relative RMS error: {rotationError:P2}.");
-		passed &= CompareFaceConsumers(fineGrid, worldSpec, facts, fine.CellAreas, wind, upstream, speed, annual, curl, curlControl);
+		passed &= CompareFaceConsumers(fineGrid, worldSpec, facts, fine.CellAreas, wind, annual, curl, curlControl);
 		Console.WriteLine($"  {worldSpec.Layout} seed {worldSpec.Seed} {(passed ? "PASS" : "FAIL")}");
 		return passed;
 	}
 
 	static bool CompareFaceConsumers(ClimateGrid grid, WorldSpec worldSpec, WorldFacts facts, double[] area,
-		Vector3[][] wind, int[][] upstream, float[][] speed, Vector3[] annual, float[] curl, float[] curlControl)
+		Vector3[][] wind, Vector3[] annual, float[] curl, float[] curlControl)
 	{
 		var spec = worldSpec.Climate;
 		var relaxation = OceanCurrentModel.BuildRelaxationCells(grid);
@@ -166,8 +166,7 @@ static partial class SeasonalCirculationExperiment
 		initial.Compute(grid, spec, PrevailingWind.BuildAll(grid.Dirs, spec.RotationSpeed, spec.Prograde),
 			null, null, 120, relaxation, CancellationToken.None);
 		var warmth = initial.BuildCoastalWarmth(grid);
-		var rainVector = MonthlyClimate.ComputePrecipitationFromWind(grid, spec, warmth, worldSpec.Seed, wind);
-		var rainFace = MonthlyClimate.ComputePrecipitationFromWind(grid, spec, warmth, worldSpec.Seed, wind, upstream, speed);
+		var replayedRain = PrecipitationReplay.ComputeFromWind(grid, spec, warmth, worldSpec.Seed, wind);
 		var oceanControl = Ocean(facts.Wind.Free.Annual, null);
 		var oceanVector = Ocean(annual, null);
 		var oceanFace = Ocean(null, curl);
@@ -175,7 +174,7 @@ static partial class SeasonalCirculationExperiment
 		bool control = oceanControl.Direction.SequenceEqual(facts.OceanCurrentDirection)
 			&& oceanControl.Strength.SequenceEqual(facts.OceanCurrentStrength)
 			&& oceanControl.Warmth.SequenceEqual(facts.OceanCurrentWarmth);
-		Console.WriteLine($"  Published ocean replay: {(control ? "exact" : "mismatch")}. Rain comparisons use published face-transport rain.");
+		Console.WriteLine($"  Published ocean replay: {(control ? "exact" : "mismatch")}. Rain replay uses wind vectors for orographic response only; face moisture inputs are not consumed.");
 		PrintRain("all land", i => grid.Land[i]);
 		PrintRain("tropical land", i => grid.Land[i] && Math.Abs(grid.LatDeg(i)) < 25);
 		PrintRain("inland land", i => grid.Land[i] && grid.DistToCoast[i] >= 10);
@@ -186,7 +185,7 @@ static partial class SeasonalCirculationExperiment
 		double curlMagnitude = curl.Sum(value => Math.Abs((double)value));
 		Console.WriteLine($"  Signed global boundary circulation / sum of magnitudes: {Math.Abs(curlIntegral) / curlMagnitude:E2}.");
 		return control && Math.Abs(curlIntegral) <= 1e-6 * curlMagnitude
-			&& rainFace.All(row => row.All(value => float.IsFinite(value) && value >= 0))
+			&& replayedRain.All(row => row.All(value => float.IsFinite(value) && value >= 0))
 			&& oceanFace.Direction.All(value => value.IsFinite()) && oceanFace.Strength.All(float.IsFinite)
 			&& oceanFace.Warmth.All(float.IsFinite);
 
@@ -199,19 +198,15 @@ static partial class SeasonalCirculationExperiment
 
 		void PrintRain(string label, Predicate<int> includes)
 		{
-			double old = 0, vector = 0, face = 0, total = 0;
+			double old = 0, replayed = 0, total = 0;
 			for (int i = 0; i < grid.Count; i++)
 			{
 				if (!includes(i)) continue;
 				total += area[i];
 				old += area[i] * facts.PrecipitationMm[i];
-				for (int m = 0; m < rainFace.Length; m++)
-				{
-					vector += area[i] * rainVector[m][i];
-					face += area[i] * rainFace[m][i];
-				}
+				for (int m = 0; m < replayedRain.Length; m++) replayed += area[i] * replayedRain[m][i];
 			}
-			if (total > 0) Console.WriteLine($"  Rain {label}, original/vector/face: {old / total:F1}/{vector / total:F1}/{face / total:F1} mm/yr.");
+			if (total > 0) Console.WriteLine($"  Rain {label}, original/wind-vector replay: {old / total:F1}/{replayed / total:F1} mm/yr.");
 		}
 
 		void PrintOcean(string label, OceanCurrentModel ocean)

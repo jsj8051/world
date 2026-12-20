@@ -4,12 +4,10 @@ namespace World.Application.Components;
 
 internal enum ProfileNameOperation { Save, SaveAs, Rename }
 
-/// <summary>命名对话框状态：标题与预填名称。</summary>
 internal readonly record struct ProfileNameDialogState(string Title, string InitialName);
 
 internal enum ProfileConfirmationKind { Load, Delete }
 
-/// <summary>确认对话框状态：正文、确认按钮文字与确认后要执行的动作种类。</summary>
 internal readonly record struct ProfileConfirmationState(string Text, string OkText, ProfileConfirmationKind Kind);
 
 /// <summary>

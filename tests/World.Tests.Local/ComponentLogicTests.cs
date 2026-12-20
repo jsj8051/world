@@ -216,6 +216,10 @@ internal static class ComponentLogicTests
 		Program.True(!playing.PlayEnabled && playing.PauseEnabled && !playing.StepEnabled && playing.JumpEnabled,
 			"播放态必须只能暂停或跳转");
 
+		EvolutionPanelControls seeking = EvolutionPanelController.Describe(EvolutionControlStatus.Seeking, false);
+		Program.True(seeking.PauseEnabled && !seeking.PlayEnabled && !seeking.StepEnabled && !seeking.JumpEnabled,
+			"可中断快进期间只允许暂停");
+
 		EvolutionPanelControls faulted = EvolutionPanelController.Describe(EvolutionControlStatus.Faulted, false);
 		Program.True(!faulted.PlayEnabled && !faulted.PauseEnabled && faulted.StepEnabled && faulted.StepText == "恢复"
 			&& !faulted.JumpEnabled && faulted.StatusIsError, "故障态必须显示错误并只允许恢复");

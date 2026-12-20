@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <Import Project="SimulationSources.props" />
+  <ItemGroup>
+    <Compile Include="@(SimulationSource)" />
+    <PackageReference Include="GodotSharp" Version="4.7.1" />
+    <InternalsVisibleTo Include="world" />
+    <InternalsVisibleTo Include="World.Tests.Local" />
+    <None Include="../native/h3/h3.dll" Link="h3.dll" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

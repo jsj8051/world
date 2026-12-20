@@ -29,7 +29,8 @@ public partial class WorldGenerationLoadCheck : Node
 			outcome = flow.Poll();
 		}
 
-		bool ok = outcome.State == WorldGenerationState.Succeeded && outcome.Result?.State.Facts.SculptingRoundIndex > 0;
+		bool ok = outcome.State == WorldGenerationState.Succeeded
+			&& outcome.Result?.Source.Facts is { SculptingRoundIndex: null, Evolution: null, Rivers.MonthlyDischargeM3s.Length: 12 };
 		GD.Print($"[GEN-CHECK] ok={ok} state={outcome.State} ms={Time.GetTicksMsec() - started} maxGap={maxGap}");
 		GetTree().Quit(ok ? 0 : 1);
 	}

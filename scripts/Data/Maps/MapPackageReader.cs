@@ -120,6 +120,7 @@ internal static class MapPackageReader
 
 		int workers = Math.Min(ReadWorkers, count);
 		int completed = 0;
+		var progressGate = new object();
 		var gate = new object();
 		ExceptionDispatchInfo first = null;
 		int firstIndex = int.MaxValue;
@@ -164,7 +165,9 @@ internal static class MapPackageReader
 							}
 							return;
 						}
-						onBlock?.Invoke(Interlocked.Increment(ref completed), count);
+						// 计数与通知必须同序，否则慢线程可能在完成通知之后上报旧进度。
+						if (onBlock != null)
+							lock (progressGate) onBlock(++completed, count);
 					}
 				}
 				catch (OperationCanceledException)
@@ -293,7 +296,6 @@ internal static class MapPackageReader
 			decoder.F32("climate/hot_month_c"), decoder.F32("climate/cold_month_c"),
 			decoder.F32("climate/pressure_annual_hpa"), decoder.F32("climate/pressure_monthly_hpa"),
 			decoder.F32("climate/dry_month_mm"), decoder.I32("climate/dry_month_index"),
-			decoder.F32("climate/monsoon_strength"),
 			decoder.Wind("climate/wind/surface", WindKind.Surface),
 			decoder.Wind("climate/wind/low", WindKind.Low),
 			decoder.Wind("climate/wind/free", WindKind.Free),
@@ -316,7 +318,8 @@ internal static class MapPackageReader
 				decoder.F32("hydrology/rivers/routing/fill_depth_m"),
 				decoder.I32("hydrology/rivers/routing/depression_count")[0],
 				decoder.F64("hydrology/rivers/routing/max_fill_depth_m")[0],
-				decoder.I32("hydrology/rivers/routing/filled_cell_count")[0]));
+				decoder.I32("hydrology/rivers/routing/filled_cell_count")[0]),
+			decoder.OptionalF32(GeographyManifest.MonthlyDischargeBlock));
 
 		var topology = new RiverTopologySnapshot(decoder.I32("hydrology/river_topology/downstream_river"),
 			decoder.I32("hydrology/river_topology/upstream_count"),
@@ -383,6 +386,7 @@ internal static class MapPackageReader
 
 		public byte[] U8(string id) => Array<byte>(id, MapBlockElementType.U8);
 		public int[] I32(string id) => Array<int>(id, MapBlockElementType.I32);
+		public float[] OptionalF32(string id) => _descriptors.ContainsKey(id) ? F32(id) : null;
 		public float[] F32(string id) => Array<float>(id, MapBlockElementType.F32);
 		public double[] F64(string id) => Array<double>(id, MapBlockElementType.F64);
 		public ulong[] U64(string id) => Array<ulong>(id, MapBlockElementType.U64);
