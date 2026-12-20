@@ -172,11 +172,13 @@ public partial class WorldPresentationCheck : Node
 
 	static void WaitForMode(WorldPresentation presentation, Func<MapMode, bool> matches)
 	{
+		var timer = Stopwatch.StartNew();
 		WaitUntil(() =>
 		{
 			presentation.Tick(0);
 			return matches(presentation.DisplayedMode.Current) && presentation.StepBuild(5);
 		}, presentation.Modes.Current.Name);
+		GD.Print($"[PRESENTATION-CHECK] {presentation.Modes.Current.Name} ready in {timer.ElapsedMilliseconds} ms");
 	}
 
 	static void WaitUntil(Func<bool> ready, string stage)

@@ -13,6 +13,7 @@ internal sealed class AppSuite : ITestSuite
 		new TestCase("专题图取色锁定提交时的快照与参数", RenderPreparationTests.FrozenCellColors),
 		new TestCase("自然地貌纹素对齐格心并复用三角网", RenderPreparationTests.TerrainPixels),
 		new TestCase("专题图分块按序交付两档网格", RenderPreparationTests.ChunkStream),
+		new TestCase("并行流线保持顶点、颜色和动画相位一致", RenderPreparationTests.RepeatableFlows),
 		new TestCase("过期和取消的后台任务不能覆盖最新结果", RenderPreparationTests.OnlyLatestResult),
 		new TestCase("导入格序的专题图扇面与选中环重合", TerrainTopologyTests.CellSurfaceMatchesSelection),
 		new TestCase("岸线、湖深和河流入水遵循世界快照", TerrainTopologyTests.WaterSurfacesFollowWorldFacts),

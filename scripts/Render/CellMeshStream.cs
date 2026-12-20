@@ -41,8 +41,8 @@ internal sealed class CellMeshStream : IDisposable
 			Parallel.For(0, batch.Length, options, offset =>
 			{
 				ulong parent = parents[start + offset];
-				var high = CellMeshGeometry.Build(ball, parent, ball.Res, width, height);
-				var low = ball.Res == 0 ? null : CellMeshGeometry.Build(ball, parent, ball.Res - 1, width, height);
+				var high = CellMeshGeometry.Build(ball, parent, ball.Res, width, height, token);
+				var low = ball.Res == 0 ? null : CellMeshGeometry.Build(ball, parent, ball.Res - 1, width, height, token);
 				batch[offset] = new CellMeshChunk(parent, CellQuery.CellDir(parent), high, low);
 			});
 			foreach (var chunk in batch) await _chunks.Writer.WriteAsync(chunk, token).ConfigureAwait(false);

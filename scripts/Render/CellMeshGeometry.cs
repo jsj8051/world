@@ -1,4 +1,5 @@
 using System;
+using System.Threading;
 using Godot;
 using World.H3Grid;
 using World.Utils;
@@ -9,7 +10,8 @@ namespace World.Render;
 /// <summary>为一个 H3 基格计算专题图的顶点、纹素地址和扇面索引。只使用只读球壳数据。</summary>
 internal sealed record CellMeshGeometry(Vector3[] Positions, Vector2[] Uvs, int[] Indices)
 {
-	internal static CellMeshGeometry Build(Ball ball, ulong parent, int resolution, int width, int height)
+	internal static CellMeshGeometry Build(Ball ball, ulong parent, int resolution, int width, int height,
+		CancellationToken token = default)
 	{
 		ulong[] cells = H3.CellToChildren(parent, resolution);
 		bool fullResolution = resolution == ball.Res;
@@ -18,8 +20,10 @@ internal sealed record CellMeshGeometry(Vector3[] Positions, Vector2[] Uvs, int[
 		var indices = new int[cells.Length * 18];
 		int vertex = 0;
 		int index = 0;
-		foreach (ulong cell in cells)
+		for (int i = 0; i < cells.Length; i++)
 		{
+			if ((i & 255) == 0) token.ThrowIfCancellationRequested();
+			ulong cell = cells[i];
 			int texel;
 			Vector3 direction;
 			if (fullResolution)

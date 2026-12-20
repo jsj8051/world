@@ -89,6 +89,23 @@ internal static class RenderPreparationTests
 		}, TimeSpan.FromSeconds(10)) && count == parents.Length, "未收到全部基格");
 	}
 
+	internal static void RepeatableFlows()
+	{
+		var facts = Generate();
+		Check(() => new WindLineBuilder(facts, 6, WindKind.Low, default).Build());
+		Check(() => new CurrentLineBuilder(facts, default).Build());
+
+		static void Check(Func<RibbonMeshData> build)
+		{
+			var first = build();
+			var next = build();
+			Program.True(first.Positions.Length > 0 && first.Positions.SequenceEqual(next.Positions) &&
+				first.Normals.SequenceEqual(next.Normals) && first.Uvs.SequenceEqual(next.Uvs) &&
+				first.Parameters.SequenceEqual(next.Parameters) && first.Colors.SequenceEqual(next.Colors) &&
+				first.Indices.SequenceEqual(next.Indices), "相同的流场生成了不同的几何或动画参数");
+		}
+	}
+
 	internal static void OnlyLatestResult()
 	{
 		using var work = new LatestTask<int>();

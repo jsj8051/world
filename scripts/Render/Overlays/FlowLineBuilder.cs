@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
+using System.Threading.Tasks;
 using Godot;
 using World.H3Grid;
 using World.Utils;
@@ -20,14 +21,14 @@ internal abstract class FlowLineBuilder
 	const float EndTaperWidth = 0.07f;
 
 	// 场与几何
-	protected Vector3[] CellDirs;
+	protected readonly Vector3[] CellDirs;
 	protected Vector3[] SmoothDirs;
 	protected float[] Speed;
 	protected bool[] Land;
-	protected int[][] Neighbors;
-	protected float Radius;
-	protected float GridArc;
-	NearestCellIndex _nearestCells;   // 球面最近格（分桶）：高频采样用，构造后只读
+	protected readonly int[][] Neighbors;
+	readonly float Radius;
+	protected readonly float GridArc;
+	readonly NearestCellIndex _nearestCells;
 	readonly Random _rng = new(42);
 	protected CancellationToken Cancellation { get; }
 
@@ -173,6 +174,7 @@ internal abstract class FlowLineBuilder
 
 		for (int k = 0; k < SeedCount && seeds.Count < SeedCount; k++)
 		{
+			if ((k & 255) == 0) Cancellation.ThrowIfCancellationRequested();
 			float y = 1f - 2f * ((k + 0.5f) / SeedCount);
 			float radius = Mathf.Sqrt(Mathf.Max(0f, 1f - y * y));
 			float phi = (float)(k * golden);
@@ -222,27 +224,37 @@ internal abstract class FlowLineBuilder
 	protected List<FlowLine> BuildLines()
 	{
 		var seeds = BuildSeeds();
-		var lines = new List<FlowLine>(seeds.Count);
-
-		foreach (int seed in seeds)
+		var traced = new FlowLine[seeds.Count];
+		var options = new ParallelOptions
 		{
-			Cancellation.ThrowIfCancellationRequested();
-			int cell = seed;
-			var start = CellDirs[seed];
-			if (!TrySample(start, ref cell, out _, out _)) continue;
+			CancellationToken = Cancellation,
+			MaxDegreeOfParallelism = Math.Clamp(System.Environment.ProcessorCount - 1, 1, 4)
+		};
+		Parallel.For(0, seeds.Count, options, i => traced[i] = TraceSeed(seeds[i]));
 
-			var downstream = Trace(start, seed, +1f);
-			var upstream = Trace(start, seed, -1f);
-			if (downstream.Count + upstream.Count < 6) continue;
-
-			var pts = new List<TracedPoint>(upstream.Count + downstream.Count);
-			for (int i = upstream.Count - 1; i >= 1; i--) pts.Add(upstream[i]);
-			pts.AddRange(downstream);
-
-			var line = BuildLine(pts);
-			if (line != null) lines.Add(line);
+		// 采样和动画相位都按种子原序消耗随机数，结果与线程完成顺序无关。
+		var lines = new List<FlowLine>(seeds.Count);
+		foreach (var line in traced)
+		{
+			if (line == null) continue;
+			line.Phase = (float)_rng.NextDouble();
+			lines.Add(line);
 		}
 		return lines;
+	}
+
+	FlowLine TraceSeed(int seed)
+	{
+		int cell = seed;
+		var start = CellDirs[seed];
+		if (!TrySample(start, ref cell, out _, out _)) return null;
+		var downstream = Trace(start, seed, +1f);
+		var upstream = Trace(start, seed, -1f);
+		if (downstream.Count + upstream.Count < 6) return null;
+		var points = new List<TracedPoint>(upstream.Count + downstream.Count);
+		for (int i = upstream.Count - 1; i >= 1; i--) points.Add(upstream[i]);
+		points.AddRange(downstream);
+		return BuildLine(points);
 	}
 
 	/// <summary>方向场积分（RK4，球面归一化）；<paramref name="directionSign"/> = −1 时逆流上行。</summary>
@@ -326,7 +338,6 @@ internal abstract class FlowLineBuilder
 			Colors = colors,
 			Widths = widths,
 			Fade = fade,
-			Phase = (float)_rng.NextDouble(),
 		};
 	}
 
@@ -341,6 +352,7 @@ internal abstract class FlowLineBuilder
 			indexCount += (line.Pts.Length - 1) * 6;
 		}
 
+		Cancellation.ThrowIfCancellationRequested();
 		var verts = new Vector3[pointCount * 2];
 		var normals = new Vector3[pointCount * 2];
 		var uvs = new Vector2[pointCount * 2];
@@ -357,7 +369,6 @@ internal abstract class FlowLineBuilder
 
 			for (int i = 0; i < n; i++)
 			{
-				if ((i & 2047) == 0) Cancellation.ThrowIfCancellationRequested();
 				var position = line.Pts[i] * Radius;
 				var side = SideAt(line.Pts, i);
 				var color = new Color(line.Colors[i].R, line.Colors[i].G, line.Colors[i].B, line.Fade[i]);
