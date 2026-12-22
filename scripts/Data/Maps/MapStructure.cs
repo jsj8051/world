@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Linq;
+using World.Utils;
 
 namespace World.Data.Maps;
 
@@ -37,19 +38,37 @@ internal sealed class MapStructureException : ArgumentException
 		=> Issue = issue ?? throw new ArgumentNullException(nameof(issue));
 }
 
-// The clone is required: current WorldFacts arrays remain mutable during generation.
+// 只共享已冻结的列。生成端传入的可变数组必须复制。
 internal sealed class SnapshotArray<T> : IReadOnlyList<T> where T : struct
 {
-	readonly T[] _values;
-	public int Count => _values.Length;
-	public T this[int index] => _values[index];
+	internal delegate void FillColumn(Span<T> destination);
+
+	internal ReadOnlyColumn<T> Column { get; }
+	public int Count => Column.Count;
+	public T this[int index] => Column[index];
 
 	public SnapshotArray(IEnumerable<T> values)
-		=> _values = (values ?? throw new ArgumentNullException(nameof(values))).ToArray();
+		=> Column = values switch
+		{
+			SnapshotArray<T> saved => saved.Column,
+			ReadOnlyColumn<T> frozen => frozen,
+			null => throw new ArgumentNullException(nameof(values)),
+			_ => ReadOnlyColumn.Own(values.ToArray()),
+		};
 
-	public ReadOnlySpan<T> AsSpan() => _values;
-	public T[] ToArray() => (T[])_values.Clone();
-	public IEnumerator<T> GetEnumerator() => ((IEnumerable<T>)_values).GetEnumerator();
+	internal SnapshotArray(int count) => Column = ReadOnlyColumn.Own(new T[count]);
+
+	// 只在构造期间借出可写视图，解压、校验成功后才发布快照。
+	internal SnapshotArray(int count, FillColumn fill)
+	{
+		var values = new T[count];
+		fill(values);
+		Column = ReadOnlyColumn.Own(values);
+	}
+
+	public ReadOnlySpan<T> AsSpan() => Column.AsSpan();
+	public T[] ToArray() => Column.ToArray();
+	public IEnumerator<T> GetEnumerator() => ((IEnumerable<T>)Column).GetEnumerator();
 	IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 }
 
@@ -74,8 +93,11 @@ internal static class MapStructure
 		=> Require(double.IsFinite(value), location, "A finite number is required.", index: index);
 
 	public static void Range(double value, double minimum, double maximum, string location, long? index = null)
-		=> Require(double.IsFinite(value) && value >= minimum && value <= maximum,
-			location, $"Expected a value in [{minimum}, {maximum}].", index: index);
+	{
+		if (double.IsFinite(value) && value >= minimum && value <= maximum) return;
+		throw new MapStructureException(new MapIssue(MapIssueCode.InvalidValue, location, index,
+			$"Expected a value in [{minimum}, {maximum}]."));
+	}
 
 	public static void Index(int value, int count, string location, bool allowMissing = false, long? index = null)
 		=> Require((allowMissing && value == -1) || (uint)value < (uint)count,

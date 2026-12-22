@@ -2,41 +2,39 @@ using System;
 using System.Collections.Generic;
 using Godot;
 using World.Logic;
+using World.Utils;
 
 namespace World.Render;
 
 /// <summary>Owns the world mesh and injected layers, synchronizing them with facts and map modes.</summary>
-public partial class WorldView : Node3D, IMapModeSource, IWorldFactsSource
+public partial class WorldView : Node3D, IMapModeSource, IWorldFactsSource, IMapRenderTarget
 {
 	IWorldFactsSource _source;
 	BallView _ballView;
-	readonly List<IMapLayer> _layers = new();
+	readonly List<MapLayerBinding> _layers = new();
+	readonly SmoothTransition<MapZoomBlend> _surfaceBlend = new(MapZoomBlend.At(MapZoomLevel.Medium), MapZoomBlend.Interpolate);
 	MapMode _requested;
-	MapMode _pending;
+	MapRenderScheduler _scheduler;
+	internal IMapRenderStatusSource Rendering => _scheduler;
 	WorldFacts IWorldFactsSource.Facts => Current?.Facts;
 	public MapMode Current { get; private set; }
+	public MapZoomController Zoom { get; } = new();
 	public event Action Changed;
 	internal event Action FactsChanged;
 	bool _buildStarted;
-	bool _layersReady;
+	bool _initialReady;
 	bool _stopped;
-	bool _warmingFailed;
 	int _initialChunks;
 
 	[ExportGroup("LOD 与剔除")]
 	[Export] public float LodNearRatio { get; set; } = 6f;
 	[Export] public float BackfaceCullRatio { get; set; } = 3.0f;
+	[Export(PropertyHint.Range, "0,2,0.01,or_greater,suffix:s")] public double ZoomTransitionSeconds { get; set; } = 0.25;
 
 	public WorldPicker CreatePicker(Camera3D camera)
 	{
 		if (_ballView == null) throw new InvalidOperationException("World view has not begun building.");
 		return new WorldPicker(_ballView, camera, this);
-	}
-
-	public void Build(IWorldFactsSource source, MapMode initialMode)
-	{
-		BeginBuild(source, initialMode);
-		while (!StepBuild(1000)) System.Threading.Thread.Sleep(1);
 	}
 
 	public void BeginBuild(IWorldFactsSource source, MapMode initialMode)
@@ -46,121 +44,164 @@ public partial class WorldView : Node3D, IMapModeSource, IWorldFactsSource
 		if (initialMode == null) throw new ArgumentNullException(nameof(initialMode));
 		var facts = source.Facts ?? throw new InvalidOperationException("World facts are not available.");
 		_source = source;
-		_ballView = new BallView(facts.Ball, facts.HeightM, LodNearRatio, BackfaceCullRatio);
+		Zoom.Changed += ApplyZoom;
+		_ballView = new BallView(facts.Ball, LodNearRatio, BackfaceCullRatio);
 		AddChild(_ballView);
+		_scheduler = new MapRenderScheduler(this);
 		SetMode(initialMode);
-		_initialChunks = _ballView.ChunkCount;
 		_buildStarted = true;
 	}
 
 	public bool StepBuild(double budgetMs)
 	{
 		if (_ballView == null || _stopped) return true;
-		if (_pending != null && !TryApplySurface(budgetMs)) return false;
-		if (!FinishLayers()) return false;
-		_layersReady = true;
+		if (budgetMs > 0 && Current == null && IsInsideTree()) UpdateZoom(GetViewport().GetCamera3D());
+		if (!_scheduler.Advance(new TimeBudget(budgetMs))) return false;
+		_initialReady = true;
 		return true;
 	}
 
-	bool TryApplySurface(double budgetMs)
+	void IMapRenderTarget.CancelPreparation()
 	{
-		if (!_ballView.TryApplySurface(_pending.Facts, _pending, budgetMs)) return false;
-		bool replaced = Current != null && !ReferenceEquals(Current.Facts, _pending.Facts);
-		Current = _pending;
-		_pending = null;
-		foreach (var layer in _layers) layer.SetContext(Current.Facts, Current);
+		_ballView.CancelPreparation();
+		foreach (var binding in _layers)
+			if (binding.Layer is IPreparedMapLayer prepared) prepared.CancelPreparation();
+	}
+
+	void IMapRenderTarget.PrepareSurface(MapMode mode, MapMode reusable)
+	{
+		_ballView.PrepareSurface(mode, reusable);
+		if (Current == null) _initialChunks = _ballView.ChunkCount;
+	}
+
+	void IMapRenderTarget.WarmUpChunks(TimeBudget budget) => _ballView.WarmUpChunks(budget);
+
+	bool IMapRenderTarget.TryCommitSurface(MapMode mode, TimeBudget budget)
+	{
+		if (!_ballView.TryApplySurface(mode, budget)) return false;
+		bool firstSurface = Current == null;
+		bool replaced = !firstSurface && !ReferenceEquals(Current.Facts, mode.Facts);
+		if (firstSurface || Current.Layers != mode.Layers)
+			_surfaceBlend.Reset(MapZoomBlend.At(Zoom.Current));
+		_ballView.SetZoomBlend(_surfaceBlend.Value);
+		Current = mode;
+		foreach (var binding in _layers) BindLayer(binding);
 		if (replaced) FactsChanged?.Invoke();
 		Changed?.Invoke();
 		return true;
 	}
 
-	bool FinishLayers()
+	bool IMapRenderTarget.AdvanceLayers(TimeBudget budget, double delta)
 	{
 		bool complete = true;
-		foreach (var layer in _layers)
-			if (layer is IPreparedMapLayer prepared) complete &= prepared.FinishPreparation();
+		foreach (var binding in _layers)
+			complete &= binding.FinishPreparation(budget, delta, ZoomTransitionSeconds);
 		return complete;
 	}
 
 	public float BuildProgress => (float)BuildStep / Math.Max(1, BuildTotal);
 	public int BuildTotal => _ballView == null ? 0 : _initialChunks + 2;
-	public int BuildStep => _layersReady ? BuildTotal : Current != null ? BuildTotal - 1
+	public int BuildStep => _initialReady ? BuildTotal : Current != null ? BuildTotal - 1
 		: Math.Min(_initialChunks, _ballView?.UploadedChunks ?? 0);
-	public string BuildStage => _layersReady ? "完成" : Current != null ? "准备叠加图层"
-		: _pending is TerrainMode ? "准备自然地貌" : "准备专题图网格";
+	public string BuildStage => _initialReady ? "完成" : Current != null ? "准备叠加图层"
+		: _requested?.Layers.Surface == MapSurfaceLayer.Terrain ? "准备自然地貌" : "准备专题图网格";
 
 	public void SetHighlight(ulong? cellId) => _ballView?.HighlightCell(cellId);
 
-	public void Rebake() => RefreshColors();
+	public void Rebake() => RequestSurface(forceRebake: true);
 
-	public void RefreshColors()
+	void RequestSurface(bool forceRebake)
 	{
 		if (_ballView == null || _stopped) return;
 		var facts = _source.Facts ?? throw new InvalidOperationException("World facts are not available.");
-		var next = _requested.Capture(facts);
-		_ballView.PrepareSurface(facts, next);
-		_pending = next;
+		_scheduler.Request(_requested.Capture(facts), forceRebake);
 	}
 
 	public void SetMode(MapMode mode)
 	{
 		if (mode == null) throw new ArgumentNullException(nameof(mode));
 		_requested = mode;
-		RefreshColors();
+		RequestSurface(forceRebake: false);
 	}
 
 	/// <summary>Registers a layer; node layers become direct children owned by this view.</summary>
 	public void AddLayer(IMapLayer layer)
 	{
+		if (_stopped) throw new ObjectDisposedException(nameof(WorldView));
 		if (layer == null) throw new ArgumentNullException(nameof(layer));
-		if (_layers.Contains(layer)) return;
+		if (OwnsLayer(layer)) return;
+		foreach (var registered in _layers)
+			if (registered.Layer.Overlay == layer.Overlay)
+				throw new ArgumentException($"查看器已注册图层 {layer.Overlay}。", nameof(layer));
 		if (layer is Node node)
 		{
 			if (node.GetParent() != null && node.GetParent() != this)
 				throw new ArgumentException("A layer node must be unparented or already owned by this view.", nameof(layer));
 			if (node.GetParent() == null) AddChild(node);
 		}
-		_layers.Add(layer);
-		if (Current != null) layer.SetContext(Current.Facts, Current);
+		var binding = new MapLayerBinding(layer);
+		_layers.Add(binding);
+		if (Current != null) BindLayer(binding);
 	}
 
-	internal bool OwnsLayer(IMapLayer layer) => _layers.Contains(layer);
+	void BindLayer(MapLayerBinding binding)
+	{
+		if (binding.Layer is IScalarFieldLayer scalar) scalar.BindField(_ballView.ActiveField);
+		binding.Bind(Current, Zoom.Current);
+	}
+
+	void ApplyZoom(MapZoomLevel zoom)
+	{
+		if (Current == null) return;
+		_surfaceBlend.Retarget(MapZoomBlend.At(zoom));
+		foreach (var binding in _layers) binding.ChangeZoom(zoom);
+	}
+
+	void AdvanceZoom(double delta)
+	{
+		if (_surfaceBlend.Advance(delta, Current.Layers.SurfaceRule.TransitionSeconds ?? ZoomTransitionSeconds))
+			_ballView.SetZoomBlend(_surfaceBlend.Value);
+	}
+
+	internal bool OwnsLayer(IMapLayer layer) => _layers.Exists(binding => ReferenceEquals(binding.Layer, layer));
 
 	public override void _ExitTree()
 	{
-		StopPreparing();
-		foreach (var layer in _layers)
-			if (layer is not Node && layer is IDisposable disposable) disposable.Dispose();
+		ReleaseResources();
+		foreach (var binding in _layers)
+			if (binding.Layer is not Node && binding.Layer is IDisposable disposable) disposable.Dispose();
 		_layers.Clear();
 	}
 
-	internal void StopPreparing()
+	internal void ReleaseResources()
 	{
 		if (_stopped) return;
 		_stopped = true;
-		_pending = null;
-		_ballView?.StopPreparing();
-		foreach (var layer in _layers)
-			if (layer is IPreparedMapLayer prepared) prepared.StopPreparing();
+		Zoom.Changed -= ApplyZoom;
+		_scheduler?.Stop();
+		foreach (var binding in _layers)
+		{
+			if (binding.Layer is IScalarFieldLayer scalar) scalar.BindField(null);
+			if (binding.Layer is IPreparedMapLayer prepared) prepared.ReleaseResources();
+		}
+		_ballView?.ReleaseResources();
 	}
 
-	public void UpdateVisibility(Camera3D camera)
+	void UpdateZoom(Camera3D camera)
 	{
-		if (!_layersReady || _stopped) return;
-		try
-		{
-			if (_pending != null) TryApplySurface(5.0);
-			else if (!_warmingFailed) _ballView.WarmUpChunks(2.0);
-		}
-		catch (Exception error)
-		{
-			if (_pending == null) _warmingFailed = true;
-			_pending = null;
-			GD.PushError($"[MAP] 画面更新失败：{error}");
-		}
-		try { FinishLayers(); }
-		catch (Exception error) { GD.PushError($"[MAP] 叠加图层更新失败：{error}"); }
+		if (camera == null) return;
+		var eye = _ballView.ToLocal(camera.GetCameraTransform().Origin);
+		Zoom.UpdateDistance(eye.Length(), _ballView.Ball.Radius);
+	}
+
+	public void UpdateVisibility(Camera3D camera, double delta)
+	{
+		if (!_initialReady || _stopped) return;
+		UpdateZoom(camera);
+		AdvanceZoom(delta);
+		try { _scheduler.Advance(new TimeBudget(5.0), delta, allowWarmUp: true); }
+		catch (Exception error) { GD.PushError($"[MAP] 画面更新失败：{error}"); }
 		_ballView?.UpdateVisibility(camera);
-		foreach (var layer in _layers) layer.UpdateCamera(camera);
+		foreach (var binding in _layers) binding.Layer.UpdateCamera(camera);
 	}
 }

@@ -12,9 +12,8 @@ internal sealed class LoadProgressController
 	string _stage = string.Empty;
 	int _step;
 	int _total;
-	bool _active;
 
-	internal bool IsActive => _active;
+	internal bool IsActive => _total > 0;
 	internal string Title => _title;
 	internal string Stage => _stage;
 	internal int Step => _step;
@@ -28,21 +27,13 @@ internal sealed class LoadProgressController
 		_stage = "准备中";
 		_step = 0;
 		_total = total;
-		_active = true;
 	}
 
-	/// <summary>更新当前准备进行的项序号与名称；夹在 0–总数之间，结束后的迟到更新被忽略。</summary>
+	/// <summary>初始化后更新当前项，将序号限制在 0 到总数之间。</summary>
 	internal void Update(int step, string stage)
 	{
-		if (!_active) return;
+		if (!IsActive) return;
 		_step = Math.Clamp(step, 0, _total);
 		_stage = stage ?? string.Empty;
-	}
-
-	internal void Complete()
-	{
-		if (!_active) return;
-		_step = _total;
-		_active = false;
 	}
 }

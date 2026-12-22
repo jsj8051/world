@@ -17,7 +17,7 @@ internal static class MapModeControllerTests
 		internal int VariantCalls;
 
 		internal FakeMapMode(IReadOnlyList<string> parameters = null,
-			IReadOnlyList<string> variants = null, int parameter = 0, int variant = 0)
+			IReadOnlyList<string> variants = null, int parameter = 0, int variant = 0) : base(WorldMapLayers.Elevation)
 		{
 			_parameters = parameters;
 			_variants = variants;

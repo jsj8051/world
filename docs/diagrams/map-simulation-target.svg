@@ -1,0 +1,151 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060 1480" width="1060" height="1480" role="img" aria-labelledby="title desc">
+  <title id="title">目标 · 用阶段产物连接模拟</title>
+  <desc id="desc">箭头表示主要依赖。框内列出共用或跨阶段输入，执行顺序见现状图。</desc>
+  <defs>
+    <marker id="arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto"><path d="M0 0L7 3.5L0 7Z" fill="#526c82"/></marker>
+    <style>
+      text {font-family:"Microsoft YaHei","PingFang SC","Noto Sans CJK SC",sans-serif;fill:#183246}
+      .title {font-size:30px;font-weight:700}
+      .name {font-size:21px;font-weight:600}
+      .note {font-size:17px;fill:#395368}
+      .tag {font-size:16px;fill:#29634f;font-weight:600}
+      .flow {fill:none;stroke:#526c82;stroke-width:2.3;stroke-linejoin:round;marker-end:url(#arrow)}
+      rect {stroke-width:1.5}
+      .main {fill:#eef5fc;stroke:#91b3d3}
+      .water {fill:#e1f5f1;stroke:#5ca69a}
+      .import {fill:#f5f0fc;stroke:#b396d4}
+      .join {fill:#fff4dc;stroke:#d9a550}
+      .plain {fill:#f5f7f9;stroke:#c3cfd9}
+    </style>
+  </defs>
+  <rect width="1060" height="1480" fill="#ffffff"/>
+  <text class="title" x="40" y="49" text-anchor="start">目标 · 用阶段产物连接模拟</text>
+  <text class="note" x="40" y="84" text-anchor="start">箭头表示主要依赖。框内列出共用或跨阶段输入，执行顺序见现状图。</text>
+  <text class="tag" x="1020" y="48" text-anchor="end">02   /   02</text>
+  <g class="main-stage">
+    <rect class="main" x="40" y="122" width="620" height="78" rx="10"/>
+    <text class="name" x="58" y="154" text-anchor="start">板块与陆壳 · PlateFacts</text>
+    <text class="note" x="58" y="182" text-anchor="start">种子、布局权重、板块参数和地形模式决定板块归属、壳型与边界</text>
+  </g>
+  <path class="flow" d="M660 161H697"/>
+  <path class="flow" d="M350 200V233"/>
+  <g class="main-stage">
+    <rect class="main" x="700" y="122" width="320" height="78" rx="10"/>
+    <text class="name" x="718" y="154" text-anchor="start">生成表层 · SurfaceFacts</text>
+    <text class="note" x="718" y="182" text-anchor="start">取板块、壳型和边界，交给发布层</text>
+  </g>
+  <g class="main-stage">
+    <rect class="main" x="40" y="236" width="620" height="78" rx="10"/>
+    <text class="name" x="58" y="268" text-anchor="start">地表合成 · TerrainCandidate</text>
+    <text class="note" x="58" y="296" text-anchor="start">沿用已选布局与陆面偏移，合成候选高程及构造影响</text>
+  </g>
+  <path class="flow" d="M660 275H697"/>
+  <path class="flow" d="M350 314V347"/>
+  <g class="plain-stage">
+    <rect class="plain" x="700" y="236" width="320" height="78" rx="10"/>
+    <text class="name" x="718" y="268" text-anchor="start">单独生成地形 · 提前返回</text>
+    <text class="note" x="718" y="296" text-anchor="start">直接按候选高程派生 TerrainFacts</text>
+  </g>
+  <g class="main-stage">
+    <rect class="main" x="40" y="350" width="980" height="78" rx="10"/>
+    <text class="name" x="58" y="382" text-anchor="start">整图地形定形 · TerrainFacts</text>
+    <text class="note" x="58" y="410" text-anchor="start">疏通盆地和刻谷后，固定高程、海陆、陆块与岸距。两条水文路径均从最终高程出发。</text>
+  </g>
+  <path class="flow" d="M188 428V469"/>
+  <path class="flow" d="M530 428V469"/>
+  <path class="flow" d="M872 428V469"/>
+  <g class="water-stage">
+    <rect class="water" x="40" y="472" width="296" height="78" rx="10"/>
+    <text class="name" x="58" y="504" text-anchor="start">ClimateForcing</text>
+    <text class="note" x="58" y="532" text-anchor="start">气候强迫，含月和年降水倾向</text>
+  </g>
+  <g class="water-stage">
+    <rect class="water" x="382" y="472" width="296" height="78" rx="10"/>
+    <text class="name" x="400" y="504" text-anchor="start">HydrologyRoutingPlan</text>
+    <text class="note" x="400" y="532" text-anchor="start">最终路由，区域模式连接河谷</text>
+  </g>
+  <g class="main-stage">
+    <rect class="main" x="718" y="472" width="302" height="78" rx="10"/>
+    <text class="name" x="736" y="504" text-anchor="start">HydrologyFlowTopology</text>
+    <text class="note" x="736" y="532" text-anchor="start">原始流向，不填洼或改道</text>
+  </g>
+  <path class="flow" d="M188 550V597"/>
+  <path class="flow" d="M530 550V597"/>
+  <path class="flow" d="M872 550V597"/>
+  <g class="water-stage">
+    <rect class="water" x="80" y="600" width="580" height="78" rx="10"/>
+    <text class="name" x="98" y="632" text-anchor="start">水循环 · WaterCycleResult</text>
+    <text class="note" x="98" y="660" text-anchor="start">读取最终高程、气象输入和最终路由，逐月结算水量</text>
+  </g>
+  <g class="main-stage">
+    <rect class="main" x="724" y="600" width="296" height="78" rx="10"/>
+    <text class="name" x="742" y="632" text-anchor="start">原始分区 · BasinPartition</text>
+    <text class="note" x="742" y="660" text-anchor="start">只计算归属、出口和流域类型</text>
+  </g>
+  <path class="flow" d="M40 511H18V793H37"/>
+  <path class="flow" d="M678 511H700V728H625V751"/>
+  <path class="flow" d="M188 678V751"/>
+  <path class="flow" d="M530 678V751"/>
+  <path class="flow" d="M872 678V751"/>
+  <path d="M574 678V700H785V751" fill="none" stroke="white" stroke-width="8"/>
+  <path class="flow" d="M574 678V700H785V751"/>
+  <text class="tag" x="798" y="727" text-anchor="start">年末蓄水</text>
+  <text class="tag" x="202" y="720">实际月降水</text>
+  <text class="tag" x="515" y="720" text-anchor="end">径流与月流量</text>
+  <g class="main-stage">
+    <rect class="main" x="40" y="754" width="296" height="78" rx="10"/>
+    <text class="name" x="58" y="786" text-anchor="start">气候定稿 · ClimateFacts</text>
+    <text class="note" x="58" y="814" text-anchor="start">按实际降水算年值与最干月</text>
+  </g>
+  <g class="main-stage">
+    <rect class="main" x="382" y="754" width="296" height="78" rx="10"/>
+    <text class="name" x="400" y="786" text-anchor="start">河网与路由流域</text>
+    <text class="note" x="400" y="814" text-anchor="start">沿最终路由汇流并统计面积</text>
+  </g>
+  <path class="flow" d="M678 793H721"/>
+  <g class="main-stage">
+    <rect class="main" x="724" y="754" width="296" height="78" rx="10"/>
+    <text class="name" x="742" y="786" text-anchor="start">湖泊 · LakeState</text>
+    <text class="note" x="742" y="814" text-anchor="start">用年末蓄水定湖面，接入河网</text>
+  </g>
+  <path class="flow" d="M530 832V883"/>
+  <path class="flow" d="M872 832V883"/>
+  <g class="main-stage">
+    <rect class="main" x="382" y="886" width="638" height="78" rx="10"/>
+    <text class="name" x="400" y="918" text-anchor="start">河湖结果 · HydrologyFacts</text>
+    <text class="note" x="400" y="946" text-anchor="start">河网、路由流域与湖泊共同确定河网图、河线和水系连接</text>
+  </g>
+  <path class="flow" d="M872 964V1009"/>
+  <path class="flow" d="M1020 389H1042V1051H1023"/>
+  <g class="main-stage">
+    <rect class="main" x="724" y="1012" width="296" height="78" rx="10"/>
+    <text class="name" x="742" y="1044" text-anchor="start">FinalSpatialIndex</text>
+    <text class="note" x="742" y="1072" text-anchor="start">海陆、陆块号和河格 → 距离场</text>
+  </g>
+  <path class="flow" d="M188 832V1131"/>
+  <path class="flow" d="M530 964V1131"/>
+  <path class="flow" d="M724 1051H616V1131"/>
+  <g class="main-stage">
+    <rect class="main" x="40" y="1134" width="638" height="78" rx="10"/>
+    <text class="name" x="58" y="1166" text-anchor="start">汇集生成结果</text>
+    <text class="note" x="58" y="1194" text-anchor="start">板块、最终地形、气候、河湖、索引和生成表层分别交付</text>
+  </g>
+  <g class="import-stage">
+    <rect class="import" x="724" y="1134" width="296" height="78" rx="10"/>
+    <text class="name" x="742" y="1166" text-anchor="start">从存档恢复相同结果</text>
+    <text class="note" x="742" y="1194" text-anchor="start">保留原格序、表层和查询表</text>
+  </g>
+  <path class="flow" d="M350 1212V1253"/>
+  <path class="flow" d="M872 1212V1253"/>
+  <g class="join-stage">
+    <rect class="join" x="40" y="1256" width="980" height="78" rx="10"/>
+    <text class="name" x="58" y="1288" text-anchor="start">WorldFactsPublisher.Publish · BiomeClassifier → WorldFacts</text>
+    <text class="note" x="58" y="1316" text-anchor="start">群系只读最终地形、气候与湖泊。完整地图直接装配各阶段结果，河湖与索引分别保留。</text>
+  </g>
+  <path class="flow" d="M530 1334V1375"/>
+  <g class="plain-stage">
+    <rect class="plain" x="40" y="1378" width="980" height="78" rx="10"/>
+    <text class="name" x="58" y="1410" text-anchor="start">IWorldFactsSource → 地图查看、保存、导出和文明演化</text>
+    <text class="note" x="58" y="1438" text-anchor="start">共用发布入口，保留地图格式。导入结果另持有原始快照。</text>
+  </g>
+</svg>

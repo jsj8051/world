@@ -17,7 +17,7 @@ public sealed class PngMapImageWriter : IMapImageWriter
 
 	internal PngMapImageWriter(string gameRootDirectory, Func<byte[], int, int, string, Error> savePng)
 	{
-		_gameRootDirectory = RootRelativePath.NormalizeRoot(gameRootDirectory);
+		_gameRootDirectory = RootRelativePath.NormalizeAbsolute(gameRootDirectory);
 		_savePng = savePng ?? throw new ArgumentNullException(nameof(savePng));
 	}
 

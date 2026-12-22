@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using World.Data.Maps;
 
 namespace World.Tests;
@@ -22,8 +24,9 @@ internal static class MapManifestTests
 	{
 		var exception = Capture(() => Create(version: GeographyManifest.CurrentSchemaVersion + 1));
 		Program.True(exception.Issue.Code == MapIssueCode.UnsupportedVersion, "Version mismatch should have a typed issue.");
-		var legacy = Capture(() => Create(version: 1));
-		Program.True(legacy.Issue.Code == MapIssueCode.UnsupportedVersion, "Legacy schema 1 maps must be rejected without migration.");
+		foreach (int version in new[] { 1, 2, 3 })
+			Program.True(Capture(() => Create(version: version)).Issue.Code == MapIssueCode.UnsupportedVersion,
+				$"旧版本 {version} 必须在清单入口拒绝");
 	}
 
 	public static void DescriptorCopiesShapeAndChecksByteLength()
@@ -43,6 +46,25 @@ internal static class MapManifestTests
 		Program.True(exception.Issue.Code == MapIssueCode.MissingBlock, "A complete layout requires schema blocks.");
 	}
 
+	public static void RejectsMixedHydrologyColumns()
+	{
+		var snapshot = MapPackageReader.Read(Path.Combine(AppContext.BaseDirectory, "Fixtures", "lakes-v4.wmap"));
+		var blocks = snapshot.Manifest.Blocks;
+		foreach (string id in new[] { "hydrology/rivers/seasonal_runoff_km3", "hydrology/river_topology/main_inflow" })
+		{
+			var error = Capture(() => snapshot.CreatePackageManifest(blocks.Where(b => b.Id != id).ToArray()));
+			Program.True(error.Issue.Code == MapIssueCode.MissingBlock && error.Issue.Location == $"data/{id}.bin",
+				$"清单必须精确指出缺失的 {id}");
+		}
+		const string monthly = "hydrology/rivers/monthly_discharge_m3s";
+		int n = snapshot.Manifest.CellCount;
+		var extra = new MapBlockDescriptor(monthly, $"data/{monthly}.bin", MapBlockElementType.F32,
+			new[] { 12, n }, 12 * n * sizeof(float), new string('a', 64));
+		var mixed = Capture(() => snapshot.CreatePackageManifest(blocks.Append(extra).ToArray()));
+		Program.True(mixed.Issue.Code == MapIssueCode.UnexpectedBlock && mixed.Issue.Location == extra.Path,
+			"当前地图不能混入逐月流量矩阵");
+	}
+
 	public static void ManifestRejectsDuplicateDescriptors()
 	{
 		var block = new MapBlockDescriptor("grid/cell_ids", "data/grid/cell_ids.bin",
@@ -58,10 +80,10 @@ internal static class MapManifestTests
 	}
 
 	static GeographyManifest Create(string format = GeographyManifest.CurrentFormat, int version = GeographyManifest.CurrentSchemaVersion,
-		IEnumerable<MapBlockDescriptor> blocks = null)
+		IReadOnlyList<MapBlockDescriptor> blocks = null)
 		=> new(format, version, Guid.Parse("11111111-1111-4111-8111-111111111111"), "Header fixture", "",
 			new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero), "test", 0, 122,
-			6371, 2, 0, 12, null, false, blocks ?? Array.Empty<MapBlockDescriptor>());
+			6371, 2, 0, 12, blocks ?? Array.Empty<MapBlockDescriptor>());
 
 	static MapStructureException Capture(Action action)
 	{

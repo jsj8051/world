@@ -1,4 +1,3 @@
-using System;
 using Godot;
 using World.Application.Pages;
 using World.Utils;
@@ -14,28 +13,23 @@ public partial class MainMenuView : Control, IMainMenuActions
 	[Export] public NodePath QuitButtonPath { get; set; }
 	[Export] public NodePath DisabledReasonPath { get; set; }
 
-	MainMenuController _controller;
-
 	internal static MainMenuView Create()
 		=> GD.Load<PackedScene>("res://scenes/pages/MainMenu/MainMenuPage.tscn").Instantiate<MainMenuView>();
-
-	internal void SetController(MainMenuController controller)
-		=> _controller = controller ?? throw new ArgumentNullException(nameof(controller));
 
 	public override void _Ready()
 	{
 		SimulationHost.From(this).EndSession();
-		_controller ??= new MainMenuController(this, () => GetTree().Quit());
+		var controller = new MainMenuController(this, () => GetTree().Quit());
 		var geography = this.Require<Button>(GeographyButtonPath, nameof(GeographyButtonPath));
 		var library = this.Require<Button>(LibraryButtonPath, nameof(LibraryButtonPath));
 		var quit = this.Require<Button>(QuitButtonPath, nameof(QuitButtonPath));
 		var reason = this.Require<Label>(DisabledReasonPath, nameof(DisabledReasonPath));
 
-		geography.Pressed += () => _controller?.OpenGenerationConfig();
+		geography.Pressed += () => controller.OpenGenerationConfig();
 		this.Require<Button>(CivilizationButtonPath, nameof(CivilizationButtonPath)).Pressed +=
-			() => _controller.OpenCivilizationMaps();
-		library.Pressed += () => _controller?.OpenMapLibrary();
-		quit.Pressed += () => _controller.QuitApplication();
+			() => controller.OpenCivilizationMaps();
+		library.Pressed += () => controller.OpenMapLibrary();
+		quit.Pressed += () => controller.QuitApplication();
 		reason.Text = "游玩尚未实现。";
 	}
 

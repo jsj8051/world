@@ -35,12 +35,18 @@ public static class CellQuery
 	public static Vector3[] RingOrdered(ulong cell, Vector3 centerDir, BallVertices vertices = null)
 	{
 		ulong[] vids = H3.CellToVertexes(cell);
+		var ring = new Vector3[vids.Length];
+		OrderRing(vids, centerDir, vertices, ring);
+		return ring;
+	}
+
+	internal static void OrderRing(ReadOnlySpan<ulong> vids, Vector3 centerDir, BallVertices vertices, Span<Vector3> ring)
+	{
 		int m = vids.Length;
 		Vector3 refUp = MathF.Abs(centerDir.Y) < 0.9f ? Vector3.Up : Vector3.Right;
 		Vector3 t1 = refUp.Cross(centerDir).Normalized();
 		Vector3 t2 = centerDir.Cross(t1);
 		Span<float> angles = stackalloc float[m];
-		var ring = new Vector3[m];
 		for (int k = 0; k < m; k++)
 		{
 			Vector3 dir = vertices == null
@@ -50,8 +56,7 @@ public static class CellQuery
 			angles[k] = MathF.Atan2(tangent.Dot(t2), tangent.Dot(t1));
 			ring[k] = dir;
 		}
-		angles.Sort(ring.AsSpan());
-		return ring;
+		angles.Sort(ring);
 	}
 
 	/// <summary>一格 = 闭合环带：m 个角点各 emit 内外两个顶点 ⇒ m 个四边形（2m 三角）。

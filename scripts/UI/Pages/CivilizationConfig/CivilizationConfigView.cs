@@ -2,13 +2,13 @@ using System;
 using Godot;
 using World.Application.Civilization;
 using World.Application.Components;
+using World.Application.Configuration;
 using World.Application.Loading;
 using World.Application.Pages;
 using World.Application.Storage;
 using World.Data.Civilization;
 using World.Data.Maps;
 using World.Infrastructure;
-using World.Infrastructure.Civilization;
 using World.Infrastructure.Maps;
 using World.Runtime;
 using World.UI.Components;
@@ -61,15 +61,15 @@ public partial class CivilizationConfigView : Control
 		_chooseWorld = editor.GetNode<Button>("%ChooseWorld");
 		_startEvolution = GetNode<Button>("%Generate");
 		_profileLibrary = GetNode<ProfileLibraryPanel>("%ProfileLibrary");
-		_controller = new CivilizationConfigController(new CivilizationConfigSession(
-			new FileCivilizationProfileStore(), GamePaths.CivilizationProfilesPath, GamePaths.GameDirectory));
+		_controller = new CivilizationConfigController(new ConfigurationSession<CivilizationConfig>(
+			new FileProfileStore<CivilizationConfig>(), GamePaths.CivilizationProfilesPath, GamePaths.GameDirectory));
 		_controller.StateChanged += Refresh;
-		_profiles = new ProfileLibraryController(new ProfileLibraryHost(this, _controller));
+		_profiles = new ProfileLibraryController(_controller, UpdateDraft, ShowDraft);
 		_profileLibrary.Bind(_profiles);
 		_seed.ValueChanged += OnSeedChanged;
-		editor.GetNode<Button>("%RandomSeed").Pressed += RandomizeSeed;
+		editor.GetNode<Button>("%RandomSeed").Pressed += _controller.RandomizeSeed;
 		GetNode<Button>("%Apply").Pressed += _controller.Apply;
-		GetNode<Button>("%Reset").Pressed += ResetDraft;
+		GetNode<Button>("%Reset").Pressed += _controller.ResetDraft;
 		GetNode<Button>("%Save").Pressed += _profiles.RequestSave;
 		GetNode<Button>("%SaveAs").Pressed += _profiles.RequestSaveAs;
 		GetNode<Button>("%Back").Pressed += BackToMainMenu;
@@ -84,22 +84,7 @@ public partial class CivilizationConfigView : Control
 		if (!_showing) _controller.EditSeed((int)value);
 	}
 
-	void RandomizeSeed()
-	{
-		_controller.RandomizeSeed();
-	}
-
-	void ResetDraft()
-	{
-		_controller.ResetDraft();
-		_profiles.Refresh();
-	}
-
-	bool UpdateDraft()
-	{
-		_controller.EditSeed((int)_seed.Value);
-		return true;
-	}
+	bool UpdateDraft() => _controller.EditSeed((int)_seed.Value);
 
 	void ShowDraft()
 	{
@@ -164,40 +149,5 @@ public partial class CivilizationConfigView : Control
 	public override void _ExitTree()
 	{
 		if (_controller != null) _controller.StateChanged -= Refresh;
-	}
-
-	sealed class ProfileLibraryHost : IProfileLibraryHost
-	{
-		readonly CivilizationConfigView _view;
-		readonly CivilizationConfigController _controller;
-
-		internal ProfileLibraryHost(CivilizationConfigView view, CivilizationConfigController controller)
-		{
-			_view = view ?? throw new ArgumentNullException(nameof(view));
-			_controller = controller ?? throw new ArgumentNullException(nameof(controller));
-		}
-
-		public ProfileLibraryItem[] Profiles => _controller.Profiles;
-		public Guid? SelectedProfileId => _controller.SelectedProfileId;
-		public bool HasUnappliedChanges => _controller.HasUnappliedChanges;
-		public bool TrySyncDraft() => _view.UpdateDraft();
-
-		public ProfileSelectOutcome TrySelectProfile(Guid id)
-		{
-			if (!_view.UpdateDraft()) return ProfileSelectOutcome.Rejected;
-			ProfileSelectOutcome outcome = _controller.TrySelectProfile(id);
-			if (outcome == ProfileSelectOutcome.Selected) _view.ShowDraft();
-			return outcome;
-		}
-
-		public void LoadProfile(Guid id)
-		{
-			_controller.LoadProfile(id);
-			_view.ShowDraft();
-		}
-
-		public void SaveProfile(string name, bool saveAsNew) => _controller.SaveProfile(name, saveAsNew);
-		public void RenameSelectedProfile(string name) => _controller.RenameSelectedProfile(name);
-		public void DeleteProfile(Guid id) => _controller.DeleteProfile(id);
 	}
 }

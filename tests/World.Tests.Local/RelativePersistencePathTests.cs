@@ -19,13 +19,10 @@ internal static class RelativePersistencePathTests
 			GeographyManifest.CurrentFormat, GeographyManifest.CurrentSchemaVersion, null);
 		var candidate = new MapPackageCandidate("userdata\\saves/./test.wmap", probe);
 		Program.True(candidate.FilePath == "userdata/saves/test.wmap", "Catalog candidates must normalize relative paths.");
-		var entry = new MapLibraryEntry("userdata/saves/../saves/test.wmap", "test", 0, DateTimeOffset.UtcNow, probe);
-		Program.True(entry.FilePath == candidate.FilePath, "Library models must use the same relative path convention.");
+		var entry = new MapPackageCandidate("userdata/saves/../saves/test.wmap", probe);
+		Program.True(entry.FilePath == candidate.FilePath, "Catalog paths must collapse nested dot segments.");
 		foreach (string invalid in new[] { Path.Combine(AppContext.BaseDirectory, "test.wmap"), "../test.wmap", "/test.wmap", "\\test.wmap" })
-		{
 			Program.Throws(() => new MapPackageCandidate(invalid, probe), "Candidate accepted a non-relative path.");
-			Program.Throws(() => new MapLibraryEntry(invalid, "test", 0, DateTimeOffset.UtcNow, probe), "Library entry accepted a non-relative path.");
-		}
 		Program.True(RootRelativePath.Normalize("a\\b/../file.dat") == "a/file.dat", "Separators and dot segments must normalize without cwd.");
 	}
 

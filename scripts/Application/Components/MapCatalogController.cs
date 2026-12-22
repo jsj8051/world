@@ -50,7 +50,7 @@ internal sealed class MapCatalogController
 		{
 			var entries = new List<MapCatalogEntry>();
 			foreach (MapPackageCandidate candidate in _repository.List() ?? Array.Empty<MapPackageCandidate>())
-				entries.Add(CreateEntry(candidate));
+				if (candidate.Probe?.Status != MapProbeStatus.Unsupported) entries.Add(CreateEntry(candidate));
 			_entries = entries;
 			if (_selectedIndex >= _entries.Count) _selectedIndex = -1;
 			SetStatus(_entries.Count == 0 ? "地图库为空。请先从主界面生成地理地图，再从菜单保存地图。" : null);
@@ -117,7 +117,6 @@ internal sealed class MapCatalogController
 		string detail = probe?.Status switch
 		{
 			MapProbeStatus.HeaderReadable => "可识别的地理地图",
-			MapProbeStatus.Unsupported => $"不支持：{probe.Issue?.Message}",
 			_ => $"损坏或缺失：{probe?.Issue?.Message}",
 		};
 		return new MapCatalogEntry(candidate.FilePath, title, $"{title}  [{fileName}]",

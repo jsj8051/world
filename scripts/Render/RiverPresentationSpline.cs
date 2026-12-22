@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using Godot;
+using World.Utils;
 
 namespace World.Render;
 
@@ -14,6 +15,8 @@ namespace World.Render;
 // 最大偏移护栏：采样点相对弦 P1→P2 的偏移夹在 锚点间距 × MaxDeviationRatio 内——平滑只去锯齿，不重新规划河道。
 public static class RiverPresentationSpline
 {
+	static readonly SphericalFbmNoise BendField = new(0x52A19, 112f, 2);
+
 	/// <summary>最大视觉偏移 / 相邻锚点间距。0.15 ⇒ 平滑幅度永远小于格距的 15%。</summary>
 	public const float MaxDeviationRatio = 0.15f;
 
@@ -32,7 +35,8 @@ public static class RiverPresentationSpline
 	/// <param name="anchors">锚点（单位球方向，来自 RiverGeometry；只读）</param>
 	/// <param name="pts">输出：采样后的单位球方向点（首 = anchors[0]，尾 = anchors[^1]）</param>
 	/// <param name="segOf">输出：每个采样点所属的锚点段下标（用于查该段的符号宽度档位）</param>
-	public static void Sample(IReadOnlyList<Vector3> anchors, out Vector3[] pts, out int[] segOf)
+	internal static void Sample(IReadOnlyList<Vector3> anchors, Vector3? before, Vector3? after,
+		out Vector3[] pts, out int[] segOf)
 	{
 		if (anchors == null || anchors.Count == 0)
 		{
@@ -52,13 +56,14 @@ public static class RiverPresentationSpline
 		Span<int> steps = m <= 256 ? stackalloc int[m - 1] : new int[m - 1];
 		for (int j = 0; j < steps.Length; j++)
 		{
-			steps[j] = SampleCount(anchors, j);
+			steps[j] = SampleCount(anchors, j, before, after);
 			count += steps[j];
 		}
 		pts = new Vector3[count];
 		segOf = new int[count];
 		pts[0] = anchors[0];
 		int cursor = 1;
+		Vector3 startSlope = LateralSlope(before ?? anchors[0] + (anchors[0] - anchors[1]), anchors[0], anchors[1]);
 
 		for (int j = 0; j + 1 < m; j++)
 		{
@@ -67,39 +72,49 @@ public static class RiverPresentationSpline
 			// ⇒ t3 - t2 == 0 ⇒ 除零得 ±∞ ⇒ (p3-p2) * ∞ = 0 × ∞ = NaN（整段采样点全变 NaN）。
 			var p1 = anchors[j];
 			var p2 = anchors[j + 1];
-			var p0 = j > 0 ? anchors[j - 1] : p1 + (p1 - p2);
-			var p3 = j + 2 < m ? anchors[j + 2] : p2 + (p2 - p1);
+			var p0 = j > 0 ? anchors[j - 1] : before ?? p1 + (p1 - p2);
+			var p3 = j + 2 < m ? anchors[j + 2] : after ?? p2 + (p2 - p1);
 
 			int n = steps[j];
 			float length = p1.DistanceTo(p2);
 			float maxDev = MaxDeviationRatio * length;
-			// 格心决定河道走向。用边的球面位置确定弯曲方向，不随相机或回合跳动。
+			// 相邻段在同一个锚点共用切向偏移。弯曲由球面位置决定，不再每格重复一次波形。
 			Vector3 side = p1.Cross(p2).Normalized();
-			float phase = (p1 + p2).Dot(new Vector3(371.7f, 195.3f, 473.2f));
-			float bend = MathF.Sin(phase) * 0.075f;
-			float ripple = MathF.Cos(phase * 2.31f) * 0.041f;
+			Vector3 endSlope = LateralSlope(p1, p2, p3);
+			float bend = 0.065f * Math.Clamp(2f * BendField.Sample(p1 + p2), -1, 1);
 
 			for (int s = 1; s <= n; s++)
 			{
 				float t = s / (float)n;
 				var q = Centripetal(p0, p1, p2, p3, t);
 				if (!IsFinite(q)) q = p1 + (p2 - p1) * t;      // 数值兜底：退回弦上线性插值
-				float envelope = 16f * t * t * (1f - t) * (1f - t);
-				float offset = envelope * (bend + ripple * MathF.Sin(MathF.Tau * t + phase));
-				q = (q + side * (offset * length)).Normalized();
+				float envelope = t * (1 - t);
+				Vector3 turn = ((1 - t) * startSlope - t * endSlope) * envelope;
+				q = (q + (turn + side * (16 * envelope * envelope * bend)) * length).Normalized();
 				q = ClampDeviation(q, p1, p2, t, maxDev);
 				pts[cursor] = IsFinite(q) ? q : (p1 + (p2 - p1) * t).Normalized();
 				segOf[cursor++] = j;
 			}
+			startSlope = endSlope;
 		}
 	}
 
-	/// <summary>自适应采样密度 = f(curvature)：直线 7 段，急弯加密到 <see cref="MaxSamplesPerEdge"/>。
-	/// 曲率代理 = 该段两端锚点处的转角。</summary>
-	public static int SampleCount(IReadOnlyList<Vector3> anchors, int seg)
+	static Vector3 LateralSlope(Vector3 before, Vector3 point, Vector3 after)
 	{
-		float turn = Math.Max(TurnAt(anchors, seg), TurnAt(anchors, seg + 1));
-		int n = 7 + (int)MathF.Round(turn / CurveRefRad);
+		Vector3 lateral = point.Cross(after - before).Normalized();
+		return lateral * (0.27f * Math.Clamp(2 * BendField.Sample(point), -1, 1));
+	}
+
+	/// <summary>直线用 5 段，汇流点与内部弯道按同一转角加密到 <see cref="MaxSamplesPerEdge"/>。
+	/// 曲率代理 = 该段两端锚点处的转角。</summary>
+	static int SampleCount(IReadOnlyList<Vector3> anchors, int seg, Vector3? before, Vector3? after)
+	{
+		float start = seg == 0 && before.HasValue
+			? Turn(before.Value, anchors[0], anchors[1]) : TurnAt(anchors, seg);
+		float end = seg == anchors.Count - 2 && after.HasValue
+			? Turn(anchors[seg], anchors[seg + 1], after.Value) : TurnAt(anchors, seg + 1);
+		float turn = Math.Max(start, end);
+		int n = 5 + (int)MathF.Round(turn / CurveRefRad);
 		return Math.Clamp(n, 1, MaxSamplesPerEdge);
 	}
 
@@ -107,8 +122,13 @@ public static class RiverPresentationSpline
 	public static float TurnAt(IReadOnlyList<Vector3> anchors, int k)
 	{
 		if (k <= 0 || k >= anchors.Count - 1) return 0f;
-		var a = (anchors[k] - anchors[k - 1]).Normalized();
-		var b = (anchors[k + 1] - anchors[k]).Normalized();
+		return Turn(anchors[k - 1], anchors[k], anchors[k + 1]);
+	}
+
+	static float Turn(Vector3 before, Vector3 point, Vector3 after)
+	{
+		var a = (point - before).Normalized();
+		var b = (after - point).Normalized();
 		return MathF.Acos(Math.Clamp(a.Dot(b), -1f, 1f));
 	}
 

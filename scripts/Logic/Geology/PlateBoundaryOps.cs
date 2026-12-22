@@ -12,26 +12,20 @@ namespace World.Logic;
 public static class PlateBoundaryOps
 {
 	/// <summary>活动边界的判定阈值（法向相对速率，无量纲）：<c>|motion|</c> 超过它才算一条
-	/// 活动的汇聚 / 张裂边界。山带（<see cref="HighlandOps"/>）与海底（<see cref="OceanDepthOps"/>）共用这一份口径。</summary>
+	/// 活动的汇聚 / 张裂边界。</summary>
 	public const float ActiveMotion = 0.25f;
 
-	/// <summary>强度归一尺度：<c>strength = clamp(|motion| / 本值, 0, 1)</c>；山带与海底共用这一份口径。</summary>
+	/// <summary>强度归一尺度：<c>strength = clamp(|motion| / 本值, 0, 1)</c>。</summary>
 	public const float MotionScale = 0.9f;
 
-	/// <summary>密度小者上盘；等密度按板块号小者——平局规则保证两侧不会同时上盘。</summary>
-	public static bool Overrides(int mine, int other, Plate[] plates)
+	/// <summary>陆洋边由陆侧覆盖。相同壳型时密度较低的板块在上，等密度时取较小板块号。</summary>
+	internal static bool Overrides(PlateBoundaryEdge edge, CrustField crust, Plate[] plates)
 	{
-		float a = plates[mine].Density, b = plates[other].Density;
-		if (a < b) return true;
-		if (a > b) return false;
-		return mine < other;
-	}
-
-	/// <summary>陆洋边恒陆侧上盘；同壳型才看密度。</summary>
-	public static bool Rides(CrustType mine, CrustType other, bool denserRides)
-	{
-		if (mine != other) return mine == CrustType.Continental;
-		return denserRides;
+		var a = crust.Type[edge.CellA];
+		var b = crust.Type[edge.CellB];
+		if (a != b) return a == CrustType.Continental;
+		float densityA = plates[edge.PlateA].Density, densityB = plates[edge.PlateB].Density;
+		return densityA == densityB ? edge.PlateA < edge.PlateB : densityA < densityB;
 	}
 
 	/// <summary>

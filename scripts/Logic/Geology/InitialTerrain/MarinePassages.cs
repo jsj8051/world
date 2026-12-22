@@ -10,7 +10,7 @@ internal static class MarinePassages
 {
 	internal static void Reopen(Ball ball, float[] original, float[] coast, float sea)
 	{
-		var (basin, count) = LandMaskOps.Components(ball, i => coast[i] <= sea);
+		var (basin, count) = GridConnectivity.Components(ball, i => coast[i] <= sea);
 		if (count < 2) return;
 		var members = new List<int>[count];
 		for (int k = 0; k < count; k++) members[k] = new List<int>();

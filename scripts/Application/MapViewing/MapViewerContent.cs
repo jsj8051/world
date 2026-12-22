@@ -7,7 +7,11 @@ using World.Render;
 namespace World.Application.MapViewing;
 
 internal sealed record MapSelectionContent(
-	ulong CellId, string Summary, string Details, string ExpansionCaption, string ExpandedDetails);
+	ulong CellId, string Summary, string Details = "", string ExpansionCaption = "", string ExpandedDetails = "")
+{
+	internal string Heading { get; init; } = "格子信息";
+	internal string Primary { get; init; } = "";
+}
 
 /// <summary>One viewer's read-only world input and display composition; layer instances belong to that viewer.</summary>
 internal sealed class MapViewerContent

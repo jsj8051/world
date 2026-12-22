@@ -53,7 +53,7 @@ internal static class WorldGenerationRegression
 					if (repeat == 1) CompareHashes(result.Runs[0].Hashes, run.Hashes);
 					Console.WriteLine($"[WORLD-REGRESSION] {sample.Id} run={repeat + 1} PASS "
 						+ $"build={run.BuildMilliseconds:F0}ms land={run.Metrics["landFraction"]:F4} "
-						+ $"temp={run.Metrics["temperatureMeanC"]:F2} rain={run.Metrics["precipitationMeanMm"]:F2}");
+						+ $"temp={run.Metrics["temperatureGrade"]:F2} rain={run.Metrics["rainfallGrade"]:F2}");
 				}
 				catch (Exception error)
 				{
@@ -89,8 +89,7 @@ internal static class WorldGenerationRegression
 			run.Stage = signal.StageId;
 			stageStart = Stopwatch.GetTimestamp();
 		};
-		var input = new WorldSpec();
-		spec.CopyTo(input);
+		var input = spec.Copy();
 		var facts = job.Run(input, new WorldGenerationOptions(resolution), default).Source.Facts;
 		run.BuildMilliseconds = watch.Elapsed.TotalMilliseconds;
 		run.Stage = "snapshot-validation";
@@ -101,16 +100,26 @@ internal static class WorldGenerationRegression
 		ValidateMetrics(run.Metrics);
 		if (spec.Layout != ContinentLayout.Archipelago)
 			Require(run.Metrics["riverCells"] > 0, "hydrology: continental samples must contain rivers");
-		ValidateAnnualClimate(facts);
+		ValidateEnvironment(facts);
 		run.Stage = "fingerprints";
 		run.Hashes = new Dictionary<string, string>
 		{
 			["grid"] = Fingerprint(snapshot.Grid),
 			["plate"] = Fingerprint(new { snapshot.Surface, snapshot.Tectonics }),
 			["terrain"] = Fingerprint(snapshot.Terrain),
-			["climate"] = Fingerprint(snapshot.Climate),
+			// 保持 v1 指纹的字段和顺序。土壤评价由本世界查询规则提供，不属于七列存档。
+			["climate"] = Fingerprint(new
+			{
+				Cells = snapshot.Environment.Cells.Select(c => new
+				{
+					c.Terrain, c.Elevation, c.Temperature, c.Rainfall, c.Seasons, c.WetSeason, c.Koppen,
+					Soil = facts.Rules.Soil(c),
+				}),
+				snapshot.Environment.Circulation,
+			}),
 			["hydrology"] = Fingerprint(snapshot.Hydrology),
-			["index"] = Fingerprint(snapshot.QueryIndex)
+			["index"] = Fingerprint(snapshot.QueryIndex),
+			["biomes"] = Fingerprint(facts.EnvironmentByCell.Select(cell => cell.Koppen).ToArray())
 		};
 		run.Stage = "determinism";
 	}
@@ -118,7 +127,7 @@ internal static class WorldGenerationRegression
 	static Dictionary<string, double> Measure(WorldFacts facts)
 	{
 		int cells = facts.HeightM.Length;
-		var heights = (float[])facts.HeightM.Clone();
+		var heights = facts.HeightM.ToArray();
 		Array.Sort(heights);
 		return new Dictionary<string, double>
 		{
@@ -128,8 +137,8 @@ internal static class WorldGenerationRegression
 			["heightP10M"] = heights[(int)((cells - 1) * .1)],
 			["heightP50M"] = heights[(cells - 1) / 2],
 			["heightP90M"] = heights[(int)((cells - 1) * .9)],
-			["temperatureMeanC"] = facts.TemperatureC.Average(value => (double)value),
-			["precipitationMeanMm"] = facts.PrecipitationMm.Average(value => (double)value),
+			["temperatureGrade"] = facts.EnvironmentByCell.Average(value => (double)value.Temperature),
+			["rainfallGrade"] = facts.EnvironmentByCell.Average(value => (double)value.Rainfall),
 			["riverCells"] = facts.Rivers.IsRiver.Count(value => value),
 			["riverOutlets"] = facts.RiverTopology.Outlets.Count,
 			["basinCount"] = facts.Basins.BasinCount,
@@ -145,9 +154,9 @@ internal static class WorldGenerationRegression
 			Require(double.IsFinite(metric.Value), $"metrics.{metric.Key}: nonfinite value {metric.Value}");
 		// These are broad sanity bounds, not an Earth calibration or an automatically accepted golden baseline.
 		InRange(metrics["landFraction"], .01, .95, "terrain.landFraction");
-		InRange(metrics["temperatureMeanC"], -80, 80, "climate.temperatureMeanC");
-		InRange(metrics["precipitationMeanMm"], 1, 20000, "climate.precipitationMeanMm");
-		Require(metrics["basinCount"] > 0 && metrics["lakeCount"] >= 0, "hydrology: basin/lake counts are invalid");
+		InRange(metrics["temperatureGrade"], 0, 6, "climate.temperatureGrade");
+		InRange(metrics["rainfallGrade"], 0, 6, "climate.rainfallGrade");
+		Require(metrics["basinCount"] > 0 && metrics["lakeCount"] == 0, "hydrology: expected basins without lakes");
 		Require(metrics["spatialLandSources"] > 0 && metrics["spatialRiverSources"] >= 0,
 			"index: land/river source labels are invalid");
 		Require(metrics["riverCells"] >= 0 && metrics["riverOutlets"] >= 0
@@ -155,20 +164,15 @@ internal static class WorldGenerationRegression
 			"hydrology: river cells and outlets must both be empty or both present");
 	}
 
-	static void ValidateAnnualClimate(WorldFacts facts)
+	static void ValidateEnvironment(WorldFacts facts)
 	{
-		for (int cell = 0; cell < facts.HeightM.Length; cell++)
+		for (int i = 0; i < facts.EnvironmentByCell.Count; i++)
 		{
-			double rain = 0, temperature = 0, pressure = 0;
-			for (int month = 0; month < 12; month++)
-			{
-				rain += facts.PrecipitationMonthlyMm[month][cell];
-				temperature += facts.TemperatureMonthlyC[month][cell];
-				pressure += facts.PressureMonthlyHpa[month][cell];
-			}
-			InRange(facts.PrecipitationMm[cell] - rain, -.02, .02, $"climate.precipitationSum[{cell}]");
-			InRange(facts.TemperatureC[cell] - temperature / 12, -.001, .001, $"climate.temperatureMean[{cell}]");
-			InRange(facts.PressureAnnualHpa[cell] - pressure / 12, -.001, .001, $"climate.pressureMean[{cell}]");
+			var cell = facts.EnvironmentByCell[i];
+			Require((cell.Elevation != ElevationLevel.Ocean) == facts.FinalLand[i], "海陆与海拔等级不一致");
+			if (cell.Koppen is not { } type) continue;
+			Require(KoppenRegions.Classify(cell.Temperature, cell.Rainfall, cell.Seasons, cell.WetSeason) == type,
+				"柯本类型与环境等级不一致");
 		}
 	}
 
@@ -183,7 +187,7 @@ internal static class WorldGenerationRegression
 				$"determinism.{stage.Key}: first={stage.Value}, repeat={hash ?? "missing"}");
 	}
 
-	static string Fingerprint<T>(T value)
+	internal static string Fingerprint<T>(T value)
 	{
 		using var hash = SHA256.Create();
 		using var stream = new CryptoStream(Stream.Null, hash, CryptoStreamMode.Write);
@@ -202,8 +206,8 @@ internal static class WorldGenerationRegression
 	{
 		var metrics = new Dictionary<string, double>
 		{
-			["landFraction"] = .3, ["temperatureMeanC"] = 15,
-			["precipitationMeanMm"] = 900, ["riverCells"] = 5, ["riverOutlets"] = 1,
+			["landFraction"] = .3, ["temperatureGrade"] = 3,
+			["rainfallGrade"] = 4, ["riverCells"] = 5, ["riverOutlets"] = 1,
 			["basinCount"] = 2, ["lakeCount"] = 0, ["spatialLandSources"] = 1, ["spatialRiverSources"] = 5
 		};
 		ValidateMetrics(metrics);

@@ -7,7 +7,7 @@ using World.Utils;
 namespace World.Render;
 
 /// <summary>Coordinates an owned world view, orbital camera and selection without UI or export concerns.</summary>
-public partial class WorldPresentation : Node3D, ITickable
+public partial class WorldPresentation : Node3D
 {
 	[Export] public NodePath WorldViewPath { get; set; }
 	[Export] public NodePath OrbitalCameraPath { get; set; }
@@ -22,15 +22,10 @@ public partial class WorldPresentation : Node3D, ITickable
 	bool _interactionEnabled = true;
 
 	public MapModeController Modes { get; private set; }
+	public MapZoomController Zoom => _view?.Zoom;
 	internal IMapModeSource DisplayedMode => _view;
+	public IMapRenderStatusSource Rendering => _view?.Rendering;
 	public CellSelectionController Selection => _selection ??= this.Require<CellSelectionController>(SelectionPath, nameof(SelectionPath));
-	public bool SwapActive { get; private set; }
-
-	public void Initialize(IWorldFactsSource source, List<MapMode> modes, IEnumerable<IMapLayer> layers)
-	{
-		InitializeIncremental(source, modes, layers);
-		while (!StepBuild(1000)) System.Threading.Thread.Sleep(1);
-	}
 
 	public void InitializeIncremental(IWorldFactsSource source, List<MapMode> modes, IEnumerable<IMapLayer> layers)
 	{
@@ -80,19 +75,7 @@ public partial class WorldPresentation : Node3D, ITickable
 		_view.AddLayer(layer);
 	}
 
-	public void BeginSwap()
-	{
-		SwapActive = true;
-		ApplyInteractionState();
-	}
-
-	public void EndSwap()
-	{
-		SwapActive = false;
-		ApplyInteractionState();
-	}
-
-	/// <summary>Controls camera interaction and picking together; swap/build gates still apply.</summary>
+	/// <summary>画面构建完成后，页面统一控制相机和点选。</summary>
 	public void SetInteractionEnabled(bool enabled)
 	{
 		_interactionEnabled = enabled;
@@ -101,7 +84,7 @@ public partial class WorldPresentation : Node3D, ITickable
 
 	void ApplyInteractionState()
 	{
-		bool enabled = _interactionEnabled && _buildComplete && !SwapActive;
+		bool enabled = _interactionEnabled && _buildComplete;
 		Selection.InputEnabled = enabled;
 		_camera ??= this.Require<OrbitalCamera>(OrbitalCameraPath, nameof(OrbitalCameraPath));
 		_camera.SetProcess(enabled);
@@ -110,11 +93,11 @@ public partial class WorldPresentation : Node3D, ITickable
 
 	void ApplyMode() => _view.SetMode(Modes.Current);
 
-	internal void StopPreparing()
+	internal void ReleaseResources()
 	{
 		if (Modes != null) Modes.Changed -= ApplyMode;
 		if (_view != null && _selection != null) _view.FactsChanged -= _selection.RefreshSelection;
-		_view?.StopPreparing();
+		_view?.ReleaseResources();
 	}
 
 	public void RebakeView() => _view?.Rebake();
@@ -123,7 +106,7 @@ public partial class WorldPresentation : Node3D, ITickable
 	{
 		var camera = GetViewport()?.GetCamera3D();
 		Selection.UpdateCamera(camera);
-		_view?.UpdateVisibility(camera);
+		_view?.UpdateVisibility(camera, delta);
 	}
 
 	public Vector3? GetLandFocusDirection()
@@ -138,7 +121,7 @@ public partial class WorldPresentation : Node3D, ITickable
 
 	public override void _ExitTree()
 	{
-		StopPreparing();
+		ReleaseResources();
 	}
 
 	public override string[] _GetConfigurationWarnings()

@@ -1,0 +1,17 @@
+layout,seed,first,beforeMs,afterMs
+Earthlike,42,baseline,1158.69,1042.97
+Pangea,7,final,1120.80,991.62
+Archipelago,123,baseline,993.17,964.07
+ManyContinents,88,final,985.28,1039.04
+Earthlike,501101,baseline,1086.04,1137.01
+Pangea,501201,final,1044.84,1058.39
+Archipelago,501301,baseline,1198.51,1043.04
+ManyContinents,501401,final,1115.20,1277.36
+Earthlike,42,final,1657.18,1724.01
+Pangea,7,baseline,974.67,941.61
+Archipelago,123,final,1048.87,898.36
+ManyContinents,88,baseline,1101.91,946.73
+Earthlike,501101,final,995.25,986.05
+Pangea,501201,baseline,930.29,1019.44
+Archipelago,501301,final,1034.68,1035.64
+ManyContinents,501401,baseline,1098.21,1064.93

@@ -16,8 +16,7 @@ internal static class CivilizationTurnAudit
 	{
 		var region = new Ball(1, PlanetGeometry.ProductionRadius);
 		var facts = StaticWorldGenerator.Generate(region, new WorldSpec { Seed = 42 }).Facts;
-		var capacity = SettlementCapacityField.Build(region, facts.FinalLand, facts.BiomeByCell,
-			facts.TemperatureC, facts.PrecipitationMm, facts.FinalDistToCoast, facts.SpatialIndex.NearestRiverDistHops);
+		var capacity = SettlementCapacityField.Build(region, facts.EnvironmentByCell, facts.FinalDistToCoast, facts.WaterAccessByCell, facts.Rules);
 		Measure("res1-static", region, capacity);
 		var dense = new Ball(2, PlanetGeometry.ProductionRadius);
 		var uniform = new float[dense.CellIds.Length];

@@ -12,52 +12,43 @@ internal static class ValleyCarver
 	const float BankFraction = 0.2f;
 	const float MaximumDropFraction = 0.4f;
 
-	internal static float[] Carve(Ball ball, float[] surface, float sea, float plainsIncisionM)
+	internal static float[] Carve(ValleyDrainage drainage, float plainsIncisionM, bool formAlluvialPlains)
 	{
-		var result = (float[])surface.Clone();
+		var surface = drainage.ElevationM;
+		var result = surface.ToArray();
 		if (plainsIncisionM <= 0) return result;
-		var plan = new HydrologyRoutingPlan(ball, surface, sea, useFill: false);
-		int[] downstream = plan.Flow.Downstream;
-		var strength = ChannelStrength(ball, plan);
-		for (int k = plan.UpstreamFirst.Length - 1; k >= 0; k--)
+		var downstream = drainage.Downstream;
+		var upstream = drainage.UpstreamAreaKm2;
+		var strength = new float[upstream.Length];
+		for (int i = 0; i < strength.Length; i++) strength[i] = ChannelStrength(upstream[i]);
+		var order = drainage.LandUpstreamFirst;
+		for (int k = order.Length - 1; k >= 0; k--)
 		{
-			int cell = plan.UpstreamFirst[k];
+			int cell = order[k];
 			int next = downstream[cell];
-			if (next < 0 || plan.Flow.IsOcean[next]) continue;
+			if (next < 0 || drainage.IsOcean[next]) continue;
 			// 只在直接汇入主槽的坡面上展宽，避免跨越分水岭。
 			float weight = Math.Max(strength[cell], BankFraction * strength[next]);
-			if (weight <= 0 || BordersWater(ball, cell, plan)) continue;
+			if (weight <= 0 || BordersWater(drainage.Grid, cell, downstream)) continue;
 			float drop = surface[cell] - surface[next];
 			if (drop <= 0) continue;
 			// 平缓河段浅切，山区受可用落差限制。由下游向上游计算，保留正坡降。
 			float depth = weight * (plainsIncisionM + 0.25f * drop);
 			float available = MaximumDropFraction * (surface[cell] - result[next]);
 			result[cell] = Math.Max(MathF.BitIncrement(result[next]), surface[cell] - Math.Min(depth, available));
+			if (formAlluvialPlains)
+				result[cell] = AlluvialPlain.BankHeightM(result[cell], result[next], drainage.SeaLevelM, upstream[cell], upstream[next]);
 		}
 		return result;
 	}
 
-	static float[] ChannelStrength(Ball ball, HydrologyRoutingPlan plan)
-	{
-		var areas = ball.ExactCellAreasKm2;
-		var catchment = areas.ToArray();
-		var strength = new float[areas.Length];
-		foreach (int cell in plan.UpstreamFirst)
-		{
-			int next = plan.Flow.Downstream[cell];
-			if (next < 0) continue;
-			catchment[next] += catchment[cell];
-			double upstream = catchment[cell] - areas[cell];
-			strength[cell] = MathOps.Smoothstep(0, 1,
-				(float)(Math.Log(Math.Max(1, upstream / MinimumCatchmentKm2)) / Math.Log(MainValleyKm2 / MinimumCatchmentKm2)));
-		}
-		return strength;
-	}
+	static float ChannelStrength(double upstreamKm2) => MathOps.Smoothstep(0, 1,
+		(float)(Math.Log(Math.Max(1, upstreamKm2 / MinimumCatchmentKm2)) / Math.Log(MainValleyKm2 / MinimumCatchmentKm2)));
 
-	static bool BordersWater(Ball ball, int cell, HydrologyRoutingPlan plan)
+	static bool BordersWater(Ball ball, int cell, ReadOnlySpan<int> downstream)
 	{
 		foreach (int neighbor in ball.CellNeighbors[cell])
-			if (plan.Flow.Downstream[neighbor] < 0) return true;
+			if (downstream[neighbor] < 0) return true;
 		return false;
 	}
 }

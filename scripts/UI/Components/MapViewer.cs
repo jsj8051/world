@@ -17,6 +17,7 @@ public partial class MapViewer : Node3D
 	MapDockPresenter _dockPresenter;
 	MapSelectionPresenter _selectionPresenter;
 	CellInfoCard _card;
+	MapHoverTip _hover;
 	bool _configured;
 	bool _released;
 
@@ -44,10 +45,13 @@ public partial class MapViewer : Node3D
 			}
 			throw;
 		}
-		_dockPresenter = new MapDockPresenter(this.Require<MapDock>("Panels/MapDock", "MapDock"), Presentation.Modes);
+		_dockPresenter = new MapDockPresenter(this.Require<MapDock>("Panels/MapDock", "MapDock"),
+			Presentation.Modes, Presentation.Zoom, Presentation.Rendering);
 		_selectionPresenter = new MapSelectionPresenter(Presentation.Selection, Presentation.DisplayedMode, content.DescribeSelection);
 		_card = this.Require<CellInfoCard>("Panels/CellInfoCard", "CellInfoCard");
 		_card.Bind(_selectionPresenter);
+		_hover = this.Require<MapHoverTip>("Panels/MapHoverTip", "MapHoverTip");
+		_hover.Bind(Presentation, new MapHoverPresenter(content.DescribeSelection));
 	}
 
 	internal void SetActive(bool active)
@@ -56,6 +60,7 @@ public partial class MapViewer : Node3D
 		Visible = active;
 		this.Require<CanvasLayer>("Panels", "Panels").Visible = active;
 		Presentation.SetInteractionEnabled(active && !_released);
+		if (!active) _hover?.Dismiss();
 	}
 
 	internal void ReleaseBindings()
@@ -63,7 +68,8 @@ public partial class MapViewer : Node3D
 		if (_released) return;
 		_released = true;
 		SetActive(false);
-		Presentation.StopPreparing();
+		_hover?.Unbind();
+		Presentation.ReleaseResources();
 		_card?.Unbind();
 		_selectionPresenter?.Dispose();
 		_dockPresenter?.Dispose();

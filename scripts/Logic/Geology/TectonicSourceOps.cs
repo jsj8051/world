@@ -10,47 +10,22 @@ namespace World.Logic;
 /// </summary>
 public static class TectonicSourceOps
 {
-	/// <summary>顺序 = 边扫描序 × (A 侧, B 侧)，确定性。</summary>
-	public static TectonicSource[] Build(PlateBoundarySet boundaries, Plate[] plates,
-		CrustField crust, float[] edgeMotion, PlateBoundaryFields classified = null)
+	/// <summary>沿用已分类的边界，按边号和 A、B 侧顺序发出来源。</summary>
+	internal static IEnumerable<TectonicSource> Enumerate(PlateBoundarySet boundaries, CrustField crust,
+		PlateBoundaryFields fields)
 	{
-		if (boundaries == null) throw new ArgumentNullException(nameof(boundaries));
-		if (plates == null) throw new ArgumentNullException(nameof(plates));
-		if (crust == null) throw new ArgumentNullException(nameof(crust));
-		if (edgeMotion == null) throw new ArgumentNullException(nameof(edgeMotion));
-
-		int edgeCount = boundaries.Edges.Length;
-		if (edgeMotion.Length != edgeCount)
-			throw new ArgumentException($"逐边运动长度 {edgeMotion.Length} ≠ 边数 {edgeCount}", nameof(edgeMotion));
-
-		var sources = new List<TectonicSource>(edgeCount * 2);
-		for (int k = 0; k < edgeCount; k++)
+		for (int k = 0; k < boundaries.Edges.Length; k++)
 		{
-			float motion = edgeMotion[k];
-			if (!float.IsFinite(motion))
-				throw new ArgumentException($"边 {k} 的运动不是有限值：{motion}", nameof(edgeMotion));
-
-			BoundaryKind kind = classified?.EdgeKind[k] ?? PlateBoundaryOps.KindOf(motion);
-			if (kind == BoundaryKind.Transform || kind == BoundaryKind.Inactive) continue;
-
-			PlateBoundaryEdge edge = boundaries.Edges[k];
-			RequireCell(edge.CellA, crust.Type.Length);
-			RequireCell(edge.CellB, crust.Type.Length);
-			RequirePlate(edge.PlateA, plates.Length, k);
-			RequirePlate(edge.PlateB, plates.Length, k);
-
-			bool aRides = classified == null
-				? PlateBoundaryOps.Overrides(edge.PlateA, edge.PlateB, plates)
-				: classified.EdgeRoleA[k] == BoundarySideRole.Overriding;
-			var (typeA, typeB) = (crust.Type[edge.CellA], crust.Type[edge.CellB]);
-			if (TryChannelOf(kind, typeA, typeB, aRides,
-				out TectonicChannel channelA))
-				sources.Add(new TectonicSource(k, edge.CellA, channelA));
-			if (TryChannelOf(kind, typeB, typeA, !aRides,
-				out TectonicChannel channelB))
-				sources.Add(new TectonicSource(k, edge.CellB, channelB));
+			var kind = fields.EdgeKind[k];
+			if (kind is BoundaryKind.Transform or BoundaryKind.Inactive) continue;
+			var edge = boundaries.Edges[k];
+			var a = crust.Type[edge.CellA];
+			var b = crust.Type[edge.CellB];
+			if (TryChannelOf(kind, a, b, fields.EdgeRoleA[k] == BoundarySideRole.Overriding, out var channelA))
+				yield return new TectonicSource(k, edge.CellA, channelA);
+			if (TryChannelOf(kind, b, a, fields.EdgeRoleB[k] == BoundarySideRole.Overriding, out var channelB))
+				yield return new TectonicSource(k, edge.CellB, channelB);
 		}
-		return sources.ToArray();
 	}
 
 	/// <summary>
@@ -86,25 +61,12 @@ public static class TectonicSourceOps
 	}
 
 	/// <summary>该格最近源的活动强度 ∈ [0,1]；无源 = 0。</summary>
-	public static float StrengthAt(TectonicInfluenceField field, int cell, float[] edgeMotion)
+	public static float StrengthAt(TectonicInfluenceField field, int cell, IReadOnlyList<float> edgeMotion)
 	{
 		if (field.SourceIndex.Length == 0) return 0f;
 		int source = field.SourceIndex[cell];
 		if (source < 0) return 0f;
 		float motion = edgeMotion[field.Sources[source].EdgeIndex];
 		return MathF.Min(1f, MathF.Abs(motion) / PlateBoundaryOps.MotionScale);
-	}
-
-	static void RequireCell(int cell, int count)
-	{
-		if ((uint)cell >= (uint)count)
-			throw new ArgumentOutOfRangeException(nameof(cell), $"格号 {cell} 越界（壳型长度 {count}）");
-	}
-
-	static void RequirePlate(int plate, int count, int edgeIndex)
-	{
-		if ((uint)plate >= (uint)count)
-			throw new ArgumentOutOfRangeException(nameof(plate),
-				$"边 {edgeIndex} 的板块号 {plate} 越界（板块数 {count}）");
 	}
 }

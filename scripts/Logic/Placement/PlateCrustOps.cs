@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Threading.Tasks;
 using Godot;
 using World.Data;
 using World.H3Grid;
@@ -16,9 +15,12 @@ public static class PlateCrustOps
 {
     /// <summary>单个宿主板块的陆壳覆盖率上限；越低则板内洋壳边缘越宽、海岸越不贴板块边界。</summary>
     const float HostCoverage = 0.55f;
+    // 跨到另一陆壳省的边缘相当于额外延伸一段大陆。代价有限，拥挤时仍可用完格数预算。
+    const double ProvinceContactCost = 2600.0 / PlanetGeometry.PhysicalRadiusKm;
 
     public static CrustField Build(Ball ball, int seed, PlateSpec spec, ContinentLayout layout,
-        int[] plateOfCell, int plateCount, int[] sizeOfPlate, bool[,] adjacency)
+        int[] plateOfCell, int plateCount, int[] sizeOfPlate, bool[,] adjacency,
+        CrustGrowth growth = CrustGrowth.Isotropic)
     {
         if (ball == null) throw new ArgumentNullException(nameof(ball));
         if (spec == null) throw new ArgumentNullException(nameof(spec));
@@ -44,20 +46,7 @@ public static class PlateCrustOps
         int hostArea = 0;
         foreach (int p in hosts) { host[p] = true; hostArea += sizeOfPlate[p]; }
 
-        const float broadWavelengthKm = 4300;
-        const float regionalWavelengthKm = 1450;
-        float minWavelength = (float)(3 * SpatialScale.Of(ball).NeighborCenterKm);
-        var broad = new SphericalFbmNoise(SeedDerivation.Derive(seed, SeedDerivation.Plate_Crust),
-            Math.Max(broadWavelengthKm, minWavelength), 1);
-        var regional = new SphericalFbmNoise(SeedDerivation.Derive(seed, SeedDerivation.Plate_CrustDetail),
-            Math.Max(regionalWavelengthKm, minWavelength), 1);
-        var resistance = new float[n];
-        Parallel.For(0, n, cell =>
-        {
-            var direction = ball.CellDirs[cell];
-            float shape = .72f * broad.Sample(direction) + .28f * regional.Sample(direction);
-            resistance[cell] = MathF.Exp(Math.Clamp(4.8f * shape, -2f, 2f));
-        });
+        var resistance = CrustGrowthResistance.Build(ball, seed, layout, growth);
 
         if (layout == ContinentLayout.Pangea)
         {
@@ -70,18 +59,19 @@ public static class PlateCrustOps
         else
         {
             float coverage = MathF.Min(1f, (float)target / Math.Max(1, hostArea));
+            bool preferStraits = growth == CrustGrowth.AxisGuided && layout == ContinentLayout.ManyContinents;
             foreach (int p in hosts)
             {
                 int want = Math.Min(sizeOfPlate[p], Math.Max(1, (int)MathF.Round(sizeOfPlate[p] * coverage)));
                 int seedCell = Nucleus(ball, plateOfCell, host, p, type);
                 int count = Grow(ball, seedCell, want, type, provinceId,
-                    provinces.Count, seed + p * 7919, resistance);
+                    provinces.Count, seed + p * 7919, resistance, preferStraits);
                 if (count > 0)
                     provinces.Add(new CrustProvince(provinces.Count, CrustType.Continental,
                         seedCell, p, count));
             }
         }
-        return new CrustField(type, provinceId, provinces.ToArray());
+        return new CrustField(ReadOnlyColumn.Own(type), ReadOnlyColumn.Own(provinceId), ReadOnlyColumn.Own(provinces.ToArray()));
     }
 
     static List<int> SelectHosts(int seed, PlateSpec spec, ContinentLayout layout, int p,
@@ -148,7 +138,7 @@ public static class PlateCrustOps
     }
 
     static int Grow(Ball ball, int seedCell, int target, CrustType[] type, int[] provinceId,
-        int province, int noiseSeed, float[] resistance)
+        int province, int noiseSeed, float[] resistance, bool preferStraits = false)
     {
         if (seedCell < 0 || target <= 0) return 0;
         var dist = new double[type.Length];
@@ -171,6 +161,8 @@ public static class PlateCrustOps
                 if (type[nb] == CrustType.Continental) continue;
                 double step = ball.CellDirs[cell].DistanceTo(ball.CellDirs[nb]);
                 double cost = step * (.5 * (resistance[cell] + resistance[nb])) * (1 + .12 * Hash01(nb, noiseSeed));
+                if (preferStraits && TouchesOtherProvince(ball, nb, provinceId, province))
+                    cost += ProvinceContactCost;
                 double nd = d + cost;
                 if (nd >= dist[nb]) continue;
                 dist[nb] = nd;
@@ -178,6 +170,13 @@ public static class PlateCrustOps
             }
         }
         return count;
+    }
+
+    static bool TouchesOtherProvince(Ball ball, int cell, int[] provinceId, int province)
+    {
+        foreach (int neighbor in ball.CellNeighbors[cell])
+            if (provinceId[neighbor] >= 0 && provinceId[neighbor] != province) return true;
+        return false;
     }
 
     /// <summary>逐格确定性噪声 [0,1)；只扰动生长前沿，不参与任何物理量。</summary>
@@ -220,13 +219,7 @@ public static class PlateCrustOps
             chosen[c] = true;
             picked.Add(c);
         }
-        foreach (int c in order)
-        {
-            if (picked.Count >= want) break;
-            if (chosen[c]) continue;
-            chosen[c] = true;
-            picked.Add(c);
-        }
+        PickByScore(order, chosen, picked, want);
     }
 
     static void PickByScore(int[] order, bool[] chosen, List<int> picked, int want)

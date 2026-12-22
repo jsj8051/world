@@ -1,4 +1,5 @@
 using System;
+using System.Linq;
 using System.Threading;
 using World.Data.Maps;
 using World.Application.Loading;
@@ -68,6 +69,14 @@ internal static class MapCoreStructureTests
 		var valid = new QueryIndexSnapshot(new[] { 0, 0, 0 }, new[] { 0, 0, 1 },
 			new[] { 1, 1, 1 }, new[] { 1, 0, 1 });
 		valid.Validate(terrain, new[] { false, true, false });
+		try
+		{
+			new QueryIndexSnapshot(new[] { 0, 0, 0 }, new[] { 0, 0, 2 },
+				new[] { 1, 1, 1 }, new[] { 1, 0, 1 }).Validate(terrain, new[] { false, true, false });
+			throw new Exception("未拒绝两列合法但不同的到陆距离");
+		}
+		catch (MapStructureException error) when (error.Issue.ElementIndex == 2
+			&& error.Issue.Location == "queryIndex.nearestLandmassDistHops") { }
 		Program.Throws(() => new QueryIndexSnapshot(new[] { 0, 0, 0 }, new[] { 0, 0, 1 },
 			new[] { 0, 0, 0 }, new[] { 1, 0, 1 }).Validate(terrain, new[] { false, true, false }),
 			"A nonriver nearest-object label was accepted.");
@@ -94,6 +103,30 @@ internal static class MapCoreStructureTests
 			"Validation reordered the saved grid.");
 		identities[0] = 1;
 		Program.Throws(() => new GridSnapshot(identities).Validate(0, 122), "Invalid native H3 identity accepted.");
+	}
+
+	public static void ReorderedGridKeepsVertexAndNeighborOrder()
+	{
+		ulong[] cells = World.Utils.H3.H3.GetRes0Cells();
+		Array.Reverse(cells);
+		var ball = new World.H3Grid.Ball(0, 2f, cells);
+		Program.True(ball.CellIds.SequenceEqual(cells), "导入时格子顺序发生变化");
+		Program.True(ball.Vertices.Ids.SequenceEqual(cells.SelectMany(World.Utils.H3.H3.CellToVertexes)
+			.Distinct().Order()), "顶点必须按原生编号去重、排序");
+		int pentagons = 0;
+		for (int cell = 0; cell < cells.Length; cell++)
+		{
+			ulong id = cells[cell];
+			var expected = World.Utils.H3.H3.GridDisk(id, 1).Where(neighbor => neighbor != id).Order();
+			var actual = ball.CellNeighbors[cell];
+			if (actual.Length == 5) pentagons++;
+			Program.True(actual.Select(index => cells[index]).SequenceEqual(expected),
+				"邻格必须按原生编号排列并映射回文件格序");
+		}
+		Program.True(pentagons == 12, "球壳应有十二个五边形");
+		cells[0] = cells[1];
+		Program.True(ball.CellIds[0] != cells[0], "构造网格后外部数组不能改写格序");
+		Program.Throws(() => new World.H3Grid.Ball(0, 2f, cells), "重复格号未被拒绝");
 	}
 
 	static TerrainSnapshot MixedTerrain() => new(new[] { 1f, 2f, -1f }, new[] { true, true, false },

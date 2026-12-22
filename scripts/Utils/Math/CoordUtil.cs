@@ -7,6 +7,13 @@ namespace World.Utils
     /// <summary>球面 / 经纬互转与球面采样（通用工具）。约定：极轴 = Y，θ 从北极起算，φ = atan2(Z, X)，LatLng 是弧度。</summary>
     public static class CoordUtil
     {
+        /// <summary>以千米为单位的平均地球半径，供球面长度、面积和波长换算。</summary>
+        public const float EarthRadiusKm = 6371f;
+
+        /// <summary>两个单位方向在指定半径球面上的短弧长度。</summary>
+        internal static float ArcLength(Vector3 a, Vector3 b, float radius)
+            => MathF.Acos(Math.Clamp(a.Dot(b), -1f, 1f)) * radius;
+
         /// <summary>经纬 → 球面方向（乘 radius）。</summary>
         public static Vector3 LatLngToSphere(LatLng g, float radius)
         {

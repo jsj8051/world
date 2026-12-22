@@ -1,5 +1,4 @@
 using System;
-using System.Threading.Tasks;
 using World.Data;
 using World.H3Grid;
 using World.Utils;
@@ -18,6 +17,8 @@ internal sealed class ContinentalMargin(float[] distanceKm, float[] widthScale, 
 
 	internal static ContinentalMargin Build(Ball ball, int seed, TerrainSpec spec, bool[] continental)
 	{
+		if (continental.Length != ball.CellDirs.Length)
+			throw new ArgumentException("陆壳掩码长度与球面格数不一致。", nameof(continental));
 		float spacing = (float)SpatialScale.Of(ball).NeighborCenterKm;
 		float cap = Math.Max(spec.FreeboardSpanKm, Math.Max(2 * LandTransitionKm, 3 * spacing));
 		cap = Math.Max(cap, 2.5f * Math.Max(spec.ShelfMinWidthKm, spec.ShelfMaxWidthKm) + 1.5f * spec.SlopeSpanKm);
@@ -28,7 +29,7 @@ internal sealed class ContinentalMargin(float[] distanceKm, float[] widthScale, 
 		var details = new SphericalFbmNoise(SeedDerivation.Derive(seed, SeedDerivation.Terrain_ContinentalMarginDetail),
 			Math.Max(CoveWavelengthKm, 3 * spacing), 1);
 		var width = new float[continental.Length];
-		Parallel.For(0, width.Length, cell =>
+		BackgroundParallelism.ForEachIndex(width.Length, cell =>
 		{
 			var direction = ball.CellDirs[cell];
 			float shape = .7f * noise.Sample(direction) + .3f * details.Sample(direction);

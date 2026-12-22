@@ -1,11 +1,6 @@
-using System.Collections.Generic;
-
 namespace World.Data;
 
-/// <summary>
-/// 世界定义（身份 + 分阶段配置）：可变参数实例，由 <c>World.Params.WorldParams</c> 持有唯一一份。
-/// 不变量：<c>Plate</c> / <c>Terrain</c> / <c>Climate</c> / <c>OceanFloor</c> 恒非空，且不整体替换（要改走 <see cref="CopyTo"/> 逐字段写进去）。
-/// </summary>
+/// <summary>一次世界生成的输入。各阶段配置在复制时独立，编辑新世界不会改动默认档。</summary>
 public sealed class WorldSpec
 {
 	/// <summary>世界种子。出厂值 42。</summary>
@@ -27,44 +22,33 @@ public sealed class WorldSpec
 	/// <summary>多大陆样的权重（比地球档更多块、分得更均匀）。出厂值 0.2。</summary>
 	public float ManyContinentsWeight { get; set; } = 0.2f;
 
-	/// <summary>板块阶段配置。恒非空；生效期要改就 <see cref="CopyTo"/> 逐字段写进去，别换实例。</summary>
+	/// <summary>各步骤的独立覆盖项。记录不可变，编辑草稿时整体替换。</summary>
+	public WorldAlgorithms Algorithms { get; set; } = new();
+
+	/// <summary>板块阶段配置。</summary>
 	public PlateSpec Plate { get; init; } = new();
 
-	/// <summary>地形阶段配置。恒非空；生效期要改就 <see cref="CopyTo"/> 逐字段写进去。</summary>
+	/// <summary>地形阶段配置。</summary>
 	public TerrainSpec Terrain { get; init; } = new();
 
-	/// <summary>气候阶段配置。恒非空；生效期要改就 <see cref="CopyTo"/> 逐字段写进去。</summary>
+	/// <summary>气候阶段配置。</summary>
 	public ClimateSpec Climate { get; init; } = new();
 
-	/// <summary>海盆基准配置。恒非空；参数档缺 <c>OceanFloor</c> 段时沿用出厂值。</summary>
+	/// <summary>海盆基准配置。参数档缺 <c>OceanFloor</c> 段时沿用出厂值。</summary>
 	public OceanFloorSpec OceanFloor { get; init; } = new();
 
-	/// <summary>
-	/// 逐字段复制到 <paramref name="target"/>（不动实例身份）。
-	/// 失败项（段缺失 / 目标段为 null）不写并记入 <paramref name="problems"/>。
-	/// </summary>
-	public void CopyTo(WorldSpec target, List<string> problems = null)
+	public WorldSpec Copy() => new()
 	{
-		target.Seed = Seed;
-		target.Layout = Layout;
-		target.EarthlikeWeight = EarthlikeWeight;
-		target.PangeaWeight = PangeaWeight;
-		target.ArchipelagoWeight = ArchipelagoWeight;
-		target.ManyContinentsWeight = ManyContinentsWeight;
-		if (Plate == null) problems?.Add("世界定义缺 Plate 段 ⇒ 该段保持目标现值（不覆盖）。");
-		else if (target.Plate == null) problems?.Add("目标世界定义的 Plate 段为 null ⇒ 跳过（不变量破坏）。");
-		else Plate.CopyTo(target.Plate);
-
-		if (Terrain == null) problems?.Add("世界定义缺 Terrain 段 ⇒ 该段保持目标现值（不覆盖）。");
-		else if (target.Terrain == null) problems?.Add("目标世界定义的 Terrain 段为 null ⇒ 跳过（不变量破坏）。");
-		else Terrain.CopyTo(target.Terrain);
-
-		if (Climate == null) problems?.Add("世界定义缺 Climate 段 ⇒ 该段保持目标现值（不覆盖）。");
-		else if (target.Climate == null) problems?.Add("目标世界定义的 Climate 段为 null ⇒ 跳过（不变量破坏）。");
-		else Climate.CopyTo(target.Climate);
-
-		if (OceanFloor == null) problems?.Add("世界定义缺 OceanFloor 段 ⇒ 该段保持目标现值（不覆盖）。");
-		else if (target.OceanFloor == null) problems?.Add("目标世界定义的 OceanFloor 段为 null ⇒ 跳过（不变量破坏）。");
-		else OceanFloor.CopyTo(target.OceanFloor);
-	}
+		Algorithms = Algorithms ?? throw new System.ArgumentException("世界生成缺少算法选择配置"),
+		Seed = Seed,
+		Layout = Layout,
+		EarthlikeWeight = EarthlikeWeight,
+		PangeaWeight = PangeaWeight,
+		ArchipelagoWeight = ArchipelagoWeight,
+		ManyContinentsWeight = ManyContinentsWeight,
+		Plate = Plate?.Copy(),
+		Terrain = Terrain?.Copy(),
+		Climate = Climate?.Copy(),
+		OceanFloor = OceanFloor?.Copy(),
+	};
 }

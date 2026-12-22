@@ -1,4 +1,5 @@
 using System;
+using World.Utils;
 
 namespace World.Data;
 
@@ -10,12 +11,16 @@ public sealed class TectonicInfluenceField
         new(channel, Array.Empty<TectonicSource>(), Array.Empty<float>(), Array.Empty<int>());
 
     public TectonicChannel Channel { get; }
-    public TectonicSource[] Sources { get; }
-    public float[] DistanceKm { get; }
-    public int[] SourceIndex { get; }
+    public ReadOnlyColumn<TectonicSource> Sources { get; }
+    public ReadOnlyColumn<float> DistanceKm { get; }
+    public ReadOnlyColumn<int> SourceIndex { get; }
 
     public TectonicInfluenceField(TectonicChannel channel, TectonicSource[] sources,
         float[] distanceKm, int[] sourceIndex)
+        : this(channel, ReadOnlyColumn.Copy(sources), ReadOnlyColumn.Copy(distanceKm), ReadOnlyColumn.Copy(sourceIndex)) { }
+
+    internal TectonicInfluenceField(TectonicChannel channel, ReadOnlyColumn<TectonicSource> sources,
+        ReadOnlyColumn<float> distanceKm, ReadOnlyColumn<int> sourceIndex)
     {
         Sources = sources ?? throw new ArgumentNullException(nameof(sources));
         DistanceKm = distanceKm ?? throw new ArgumentNullException(nameof(distanceKm));

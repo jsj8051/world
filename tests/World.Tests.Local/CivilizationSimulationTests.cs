@@ -9,6 +9,7 @@ using World.Data;
 using World.Data.Civilization;
 using World.H3Grid;
 using World.Logic;
+using World.Utils;
 
 namespace World.Tests;
 
@@ -192,7 +193,7 @@ static class CivilizationSimulationTests
 	public static void ExpansionSitesRespectOccupancy()
 	{
 		int[][] neighbors = [[1], [0, 3, 2], [1, 4], [1], [2]];
-		var sites = new SettlementSites(neighbors, [10, 0, 20, 20, 100], 2);
+		var sites = new SettlementSites(ReadOnlyColumn.Own(Array.ConvertAll(neighbors, row => new ReadOnlyRow<int>(row))), [10, 0, 20, 20, 100], 2);
 		sites.Occupy(0);
 		Program.True(sites.TryFindExpansionSite(0, out int first) && first == 2, "半径内同分按格号，不能越过搜索半径");
 		sites.Occupy(first);
@@ -249,28 +250,19 @@ static class CivilizationSimulationTests
 	{
 		Ball ball = SmallBall();
 		int cellCount = ball.CellIds.Length;
-		var land = new bool[cellCount];
-		Array.Fill(land, true);
-		var biome = new BiomeType?[cellCount];
-		Array.Fill(biome, (BiomeType?)BiomeType.HumidSubtropical);
-		var temperature = new float[cellCount];
-		Array.Fill(temperature, 14f);
-		var precipitation = new float[cellCount];
-		Array.Fill(precipitation, 1000f);
+		var cells = new CellEnvironment[cellCount];
+		Array.Fill(cells, new CellEnvironment(Landform.Plain, ElevationLevel.Low, TemperatureLevel.Mild,
+			RainfallLevel.Abundant, ThermalSeason.Seasonal, RainSeason.Even, BiomeType.HumidSubtropical));
 		var distToCoast = new int[cellCount];
-		var distToRiver = new int[cellCount];
-		for (int cell = 0; cell < cellCount; cell++)
-		{
-			distToCoast[cell] = 5;
-			distToRiver[cell] = 5;
-		}
+		var waterAccess = new WaterAccess[cellCount];
+		Array.Fill(distToCoast, 5);
 
-		land[0] = false;
-		biome[1] = BiomeType.IceCap;
-		biome[2] = BiomeType.HotDesert;
-		temperature[3] = -20f;
+		cells[0] = default;
+		cells[1] = cells[1] with { Koppen = BiomeType.IceCap };
+		cells[2] = cells[2] with { Koppen = BiomeType.HotDesert };
+		cells[3] = cells[3] with { Temperature = TemperatureLevel.Frigid };
 
-		float[] water = SettlementCapacityField.Build(ball, land, biome, temperature, precipitation, distToCoast, distToRiver);
+		float[] water = SettlementCapacityField.Build(ball, cells, distToCoast, waterAccess, EnvironmentRules.Viewing);
 		Program.True(water[0] == 0f, "海格承载必须为 0。");
 		Program.True(water[1] == 0f, "冰原承载必须为 0。");
 		Program.True(water[2] > 0f, "沙漠承载可为正但很低。");
@@ -278,12 +270,16 @@ static class CivilizationSimulationTests
 		Program.True(water[3] < water[4], "严寒格承载必须低于温带格。");
 
 		var nearWater = new int[cellCount];
-		Array.Fill(nearWater, 0);
-		float[] watered = SettlementCapacityField.Build(ball, land, biome, temperature, precipitation, nearWater, nearWater);
+		Array.Fill(waterAccess, WaterAccess.Seasonal);
+		var seasonal = SettlementCapacityField.Build(ball, cells, distToCoast, waterAccess, EnvironmentRules.Viewing);
+		Array.Fill(waterAccess, WaterAccess.Perennial);
+		var perennial = SettlementCapacityField.Build(ball, cells, distToCoast, waterAccess, EnvironmentRules.Viewing);
+		Program.True(water[2] < seasonal[2] && seasonal[2] < perennial[2], "旱地的季节性水源只提供有限加成");
+		float[] watered = SettlementCapacityField.Build(ball, cells, nearWater, waterAccess, EnvironmentRules.Viewing);
 		Program.True(watered[4] > water[4], "靠海/靠河的承载必须更高。");
 
-		Program.Throws(() => SettlementCapacityField.Build(ball, land, biome, temperature, precipitation,
-			new int[cellCount - 1], distToRiver), "承载场长度不一致必须拒绝。");
+		Program.Throws(() => SettlementCapacityField.Build(ball, cells,
+			new int[cellCount - 1], waterAccess, EnvironmentRules.Viewing), "承载场长度不一致必须拒绝。");
 	}
 
 	public static void InitialSettlementsAreDeterministic()

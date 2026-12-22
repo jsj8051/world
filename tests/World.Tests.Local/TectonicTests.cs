@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Godot;
 using World.Data;
 using World.Logic;
@@ -69,7 +70,8 @@ static class TectonicTests
 	static TectonicSource[] Classify((Plate[] plates, CrustField crust) pair, float motion)
 	{
 		PlateBoundarySet set = SingleEdge(out _);
-		return TectonicSourceOps.Build(set, pair.plates, pair.crust, new[] { motion });
+		var fields = PlateBoundaryFields.Classify(set, pair.plates, pair.crust, new[] { motion });
+		return TectonicSourceOps.Enumerate(set, pair.crust, fields).ToArray();
 	}
 
 	static void Check(TectonicSource[] sources, int cell, TectonicChannel expected, string message)
@@ -126,7 +128,8 @@ static class TectonicTests
 		};
 		var crust = CrustOf(CrustType.Continental, CrustType.Continental,
 			CrustType.Continental, CrustType.Oceanic);
-		TectonicSource[] sources = TectonicSourceOps.Build(set, plates, crust, new[] { -1f, -1f });
+		var fields = PlateBoundaryFields.Classify(set, plates, crust, new[] { -1f, -1f });
+		var sources = TectonicSourceOps.Enumerate(set, crust, fields).ToArray();
 		Program.True(sources.Length == 4, $"两段边界应各有两侧来源，实得 {sources.Length}");
 		Check(sources, 0, TectonicChannel.ContinentalCollision, "陆陆段 A");
 		Check(sources, 1, TectonicChannel.ContinentalCollision, "陆陆段 B");
@@ -169,9 +172,9 @@ static class TectonicTests
 	{
 		PlateBoundarySet set = SingleEdge(out _);
 		var pair = Pair(CrustType.Oceanic, 1f, CrustType.Oceanic, 2f);
-		Program.Throws(() => TectonicSourceOps.Build(set, pair.plates, pair.crust, new float[0]),
+		Program.Throws(() => PlateBoundaryFields.Classify(set, pair.plates, pair.crust, new float[0]),
 			"逐边运动长度不符");
-		Program.Throws(() => TectonicSourceOps.Build(set, pair.plates, pair.crust, new[] { float.NaN }),
+		Program.Throws(() => PlateBoundaryFields.Classify(set, pair.plates, pair.crust, new[] { float.NaN }),
 			"非有限运动");
 	}
 

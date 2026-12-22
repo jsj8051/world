@@ -19,9 +19,9 @@ public partial class WorldGenerationLoadCheck : Node
 		ulong started = Time.GetTicksMsec();
 		ulong last = started;
 		ulong maxGap = 0;
-		WorldGenerationOutcome outcome = WorldGenerationOutcome.Running;
+		var outcome = LoadOutcome<WorldGenerationResult>.Running;
 		flow.Start();
-		while (outcome.State == WorldGenerationState.Running && Time.GetTicksMsec() - started < 120_000)
+		while (outcome.State == LoadState.Running && Time.GetTicksMsec() - started < 120_000)
 		{
 			await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
 			ulong now = Time.GetTicksMsec();
@@ -30,9 +30,9 @@ public partial class WorldGenerationLoadCheck : Node
 			outcome = flow.Poll();
 		}
 
-		bool ok = outcome.State == WorldGenerationState.Succeeded
-			&& outcome.Result?.Source.Facts is { Ball.Res: WorldGenerationPresets.ProductionRes, SourceTimeMa: null,
-				Rivers.MonthlyDischargeM3s.Length: 12 };
+		bool ok = outcome.State == LoadState.Succeeded
+			&& outcome.Result?.Source.Facts is { Ball.Res: WorldGenerationPresets.ProductionRes, EnvironmentByCell.Count: > 0,
+				Rivers.SeasonalRunoffKm3.Length: > 0 };
 		GD.Print($"[GEN-CHECK] ok={ok} state={outcome.State} ms={Time.GetTicksMsec() - started} maxGap={maxGap}");
 		GetTree().Quit(ok ? 0 : 1);
 	}

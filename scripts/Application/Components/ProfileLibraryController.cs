@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 
 namespace World.Application.Components;
 
@@ -8,26 +9,30 @@ internal readonly record struct ProfileNameDialogState(string Title, string Init
 
 internal enum ProfileConfirmationKind { Load, Delete }
 
-internal readonly record struct ProfileConfirmationState(string Text, string OkText, ProfileConfirmationKind Kind);
+internal readonly record struct ProfileConfirmationState(string Text, string OkText, ProfileConfirmationKind Kind, Guid ProfileId);
 
 /// <summary>
 /// 配置库组件的逻辑：列表选择、命名对话框与「载入/删除」确认流。
-/// 只依赖 <see cref="IProfileLibraryHost"/>，不持有 Godot 节点；视图按状态重绘控件。
+/// 档案操作交给页面控制器，编辑器通过回调同步和回填草稿。
 /// </summary>
 internal sealed class ProfileLibraryController
 {
 	readonly IProfileLibraryHost _host;
-	Guid? _pendingLoadId;
-	Guid? _pendingDeleteId;
+	readonly Func<bool> _trySyncDraft;
+	readonly Action _showDraft;
 	ProfileNameOperation? _nameOperation;
 
 	/// <summary>列表、选中项、按钮可用性或对话框状态发生变化。</summary>
 	internal event Action StateChanged;
 
-	internal ProfileLibraryController(IProfileLibraryHost host)
-		=> _host = host ?? throw new ArgumentNullException(nameof(host));
+	internal ProfileLibraryController(IProfileLibraryHost host, Func<bool> trySyncDraft, Action showDraft)
+	{
+		_host = host ?? throw new ArgumentNullException(nameof(host));
+		_trySyncDraft = trySyncDraft ?? throw new ArgumentNullException(nameof(trySyncDraft));
+		_showDraft = showDraft ?? throw new ArgumentNullException(nameof(showDraft));
+	}
 
-	internal ProfileLibraryItem[] Profiles => _host.Profiles ?? Array.Empty<ProfileLibraryItem>();
+	internal IReadOnlyList<ProfileLibraryItem> Profiles => _host.Profiles;
 
 	internal int SelectedIndex
 	{
@@ -35,8 +40,8 @@ internal sealed class ProfileLibraryController
 		{
 			Guid? selected = _host.SelectedProfileId;
 			if (!selected.HasValue) return -1;
-			ProfileLibraryItem[] profiles = Profiles;
-			for (int i = 0; i < profiles.Length; i++)
+			var profiles = Profiles;
+			for (int i = 0; i < profiles.Count; i++)
 				if (profiles[i].Id == selected.Value) return i;
 			return -1;
 		}
@@ -51,16 +56,19 @@ internal sealed class ProfileLibraryController
 
 	internal void Select(int index)
 	{
-		ProfileLibraryItem[] profiles = Profiles;
-		if (index < 0 || index >= profiles.Length) return;
+		var profiles = Profiles;
+		if (index < 0 || index >= profiles.Count) return;
 		Guid id = profiles[index].Id;
-		ProfileSelectOutcome outcome = _host.TrySelectProfile(id);
-		if (outcome == ProfileSelectOutcome.ConfirmationRequired)
+		if (!_trySyncDraft())
 		{
-			_pendingLoadId = id;
-			Confirmation = new ProfileConfirmationState(
-				"载入此配置会替换当前未应用的修改，是否继续？", "载入", ProfileConfirmationKind.Load);
+			// 列表已经响应点击，草稿校验失败时恢复原选中项。
+			Refresh();
+			return;
 		}
+		if (_host.HasUnappliedChanges)
+			Confirmation = new ProfileConfirmationState(
+				"载入此配置会替换当前未应用的修改，是否继续？", "载入", ProfileConfirmationKind.Load, id);
+		else Load(id);
 		StateChanged?.Invoke();
 	}
 
@@ -101,36 +109,34 @@ internal sealed class ProfileLibraryController
 	{
 		Guid? id = _host.SelectedProfileId;
 		if (!id.HasValue) return;
-		_pendingDeleteId = id;
 		Confirmation = new ProfileConfirmationState(
-			"删除选中的命名配置？当前编辑值和已应用配置不会被删除。", "删除", ProfileConfirmationKind.Delete);
+			"删除选中的命名配置？当前编辑值和已应用配置不会被删除。", "删除", ProfileConfirmationKind.Delete, id.Value);
 		StateChanged?.Invoke();
 	}
 
 	internal void Confirm()
 	{
-		ProfileConfirmationState? confirmation = Confirmation;
-		Guid? loadId = _pendingLoadId;
-		Guid? deleteId = _pendingDeleteId;
-		_pendingLoadId = null;
-		_pendingDeleteId = null;
+		if (Confirmation is not { } pending) return;
 		Confirmation = null;
-		if (confirmation?.Kind == ProfileConfirmationKind.Load && loadId.HasValue) _host.LoadProfile(loadId.Value);
-		else if (deleteId.HasValue) _host.DeleteProfile(deleteId.Value);
+		if (pending.Kind == ProfileConfirmationKind.Load) Load(pending.ProfileId);
+		else _host.DeleteProfile(pending.ProfileId);
 		StateChanged?.Invoke();
+	}
+
+	void Load(Guid id)
+	{
+		if (_host.LoadProfile(id)) _showDraft();
 	}
 
 	internal void CancelConfirm()
 	{
-		_pendingLoadId = null;
-		_pendingDeleteId = null;
 		Confirmation = null;
 		StateChanged?.Invoke();
 	}
 
 	void OpenNameDialog(ProfileNameOperation operation)
 	{
-		if (!_host.TrySyncDraft()) return;
+		if (!_trySyncDraft()) return;
 		if (operation == ProfileNameOperation.Rename && !HasSelection) return;
 		_nameOperation = operation;
 		string title = operation switch

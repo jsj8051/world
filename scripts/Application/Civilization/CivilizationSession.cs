@@ -64,9 +64,8 @@ internal sealed class CivilizationSession : IDisposable
 
 	static CivilizationSimulation CreateSimulation(WorldFacts facts, int seed)
 	{
-		float[] capacity = SettlementCapacityField.Build(facts.Ball, facts.FinalLand, facts.BiomeByCell,
-			facts.TemperatureC, facts.PrecipitationMm, facts.FinalDistToCoast,
-			facts.SpatialIndex.NearestRiverDistHops);
+		float[] capacity = SettlementCapacityField.Build(facts.Ball, facts.EnvironmentByCell, facts.FinalDistToCoast,
+			facts.WaterAccessByCell, facts.Rules);
 		return new CivilizationSimulation(facts.Ball, capacity, CivilizationRules.Default, seed);
 	}
 

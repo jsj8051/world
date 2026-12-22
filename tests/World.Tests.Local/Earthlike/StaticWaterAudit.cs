@@ -6,6 +6,8 @@ using World.Data;
 using World.Data.Maps;
 using World.H3Grid;
 using World.Logic;
+using World.Render;
+using World.Utils;
 
 namespace World.Tests;
 
@@ -27,18 +29,21 @@ internal static class StaticWaterAudit
 			var facts = StaticWorldGenerator.Generate(ball, spec, style: style).Facts;
 			clock.Stop();
 			var (plate, terrain) = StaticTerrainGenerator.Generate(ball, spec, style: style);
-			var original = terrain.HeightM;
+			var original = terrain.Geometry.HeightM.ToArray();
 			if (style == StaticTerrainStyle.Regional)
 			{
-				var initial = TerrainManager.BuildBaseSurface(ball, spec, plate.Crust, plate.LandBaseDropM).HeightM;
+				var initial = BaseSurface.Build(ball, spec.Seed, spec.Terrain, spec.OceanFloor,
+					plate.Facts.Crust, plate.Layout).HeightM;
 				LandscapeMetrics.CheckShelf(facts, initial);
 			}
-			var drained = BasinDrainage.Shape(ball, original, facts.SeaLevelM);
-			StaticWaterTests.CheckValleys(ball, drained, facts.HeightM, facts.SeaLevelM);
+			bool regional = style == StaticTerrainStyle.Regional;
+			var drained = BasinDrainage.Shape(ball, original, facts.SeaLevelM, regional);
+			var beforeDeltas = regional ? CheckDeltaCoasts(facts, drained) : facts.HeightM.ToArray();
+			StaticWaterTests.CheckValleys(ball, drained, beforeDeltas, facts.SeaLevelM, regional);
 			for (int i = 0; i < original.Length; i++)
 			{
-				bool fixedHeight = original[i] <= facts.SeaLevelM || facts.FinalDistToCoast[i] == 1;
-				Program.True(fixedHeight ? original[i] == facts.HeightM[i] : facts.HeightM[i] > facts.SeaLevelM,
+				bool fixedHeight = original[i] <= facts.SeaLevelM || ball.CellNeighbors[i].Any(j => original[j] <= facts.SeaLevelM);
+				Program.True(fixedHeight ? original[i] == beforeDeltas[i] : beforeDeltas[i] > facts.SeaLevelM,
 					"河谷改变海陆、岸格高度或海底");
 			}
 			StaticWaterTests.CheckWater(facts);
@@ -53,11 +58,34 @@ internal static class StaticWaterAudit
 		}
 	}
 
+	// 分开验证新出露的浅滩与原有陆地的河谷。按原岸线检查，避免岸线外移后漏掉旧岸格。
+	static float[] CheckDeltaCoasts(WorldFacts facts, float[] drained)
+	{
+		var ball = facts.Ball;
+		float sea = facts.SeaLevelM;
+		var before = facts.HeightM.ToArray();
+		for (int i = 0; i < drained.Length; i++)
+		{
+			if (drained[i] > sea || !facts.FinalLand[i]) continue;
+			Program.True(drained[i] >= sea - 120 && before[i] <= sea + 11 && facts.Basins.TerminatesAtOcean[i],
+				"新陆面必须是可入海的低平浅滩");
+			Program.True(ball.CellNeighbors[i].Any(j => facts.HeightM[j] > facts.HeightM[i]),
+				"出露浅滩必须向内连接更高的陆地");
+			before[i] = drained[i];
+		}
+		foreach (bool land in new[] { true, false })
+		{
+			var (_, oldCount) = GridConnectivity.Components(ball, i => (drained[i] > sea) == land);
+			var (_, newCount) = GridConnectivity.Components(ball, i => facts.FinalLand[i] == land);
+			Program.True(oldCount == newCount, "三角洲不得合并陆块、封闭水道或隔离海域");
+		}
+		return before;
+	}
+
 	static string Report(WorldFacts facts, float[] original, int seed, double seconds)
 	{
-		var before = new HydrologyRoutingSurface();
-		before.Generate(facts.Ball, original, facts.SeaLevelM);
-		var after = facts.Rivers.Routing;
+		var before = new HydrologyFlowTopology(facts.Ball, original, facts.SeaLevelM);
+		var after = facts.Rivers;
 		var cuts = original.Zip(facts.HeightM, (a, b) => a - b).Where(depth => depth > 0).ToArray();
 		var rises = original.Zip(facts.HeightM, (a, b) => b - a).Where(rise => rise > 0).ToArray();
 		var lakes = facts.Lakes;
@@ -94,20 +122,19 @@ internal static class StaticWaterAudit
 	internal static void SaveAndVerify(WorldFacts facts, string path, string title)
 	{
 		var snapshot = GeographySnapshotCapture.Capture(facts, Guid.NewGuid(), title,
-			"Earthlike · H3 res4 · 代表水文年", DateTimeOffset.UtcNow, "StaticWorldGenerator");
+			"Earthlike · H3 res4 · 分级地貌与柯本气候", DateTimeOffset.UtcNow, "StaticWorldGenerator");
 		MapPackageWriter.Write(snapshot, path);
 		var read = ImportedWorldFactsFactory.Build(MapPackageReader.Read(path)).Facts;
-		Program.True(read.HeightM.SequenceEqual(facts.HeightM) && read.BiomeByCell.SequenceEqual(facts.BiomeByCell)
-			&& read.PrecipitationMonthlyMm.SelectMany(r => r).SequenceEqual(facts.PrecipitationMonthlyMm.SelectMany(r => r))
-			&& read.TemperatureMonthlyC.SelectMany(r => r).SequenceEqual(facts.TemperatureMonthlyC.SelectMany(r => r))
+		Program.True(read.HeightM.SequenceEqual(facts.HeightM)
+			&& read.EnvironmentByCell.SequenceEqual(facts.EnvironmentByCell)
 			&& LandscapeMetrics.Density(read).SequenceEqual(LandscapeMetrics.Density(facts))
 			&& read.Rivers.Downstream.SequenceEqual(facts.Rivers.Downstream)
 			&& read.Lakes.OutletCell.SequenceEqual(facts.Lakes.OutletCell)
 			&& read.SpatialIndex.NearestRiverCell.SequenceEqual(facts.SpatialIndex.NearestRiverCell)
 			&& read.WaterSystem.Next.SequenceEqual(facts.WaterSystem.Next)
 			&& read.Lakes.VolumeKm3.SequenceEqual(facts.Lakes.VolumeKm3)
-			&& read.Rivers.MonthlyDischargeM3s.SelectMany(r => r)
-				.SequenceEqual(facts.Rivers.MonthlyDischargeM3s.SelectMany(r => r)), "存档还原结果不一致");
+			&& read.Rivers.RunoffAccumKm3.SequenceEqual(facts.Rivers.RunoffAccumKm3)
+			&& read.Rivers.SeasonalRunoffKm3.SequenceEqual(facts.Rivers.SeasonalRunoffKm3), "存档还原结果不一致");
 
 	}
 
@@ -118,14 +145,16 @@ internal static class StaticWaterAudit
 		string title = style == StaticTerrainStyle.Regional ? $"区域地形 · {seed}" : $"静态世界 · {seed}";
 		SaveAndVerify(facts, prefix + ".wmap", title);
 		var ball = facts.Ball;
+		var grades = RiverDisplayHierarchy.Build(facts);
 		using var writer = new StreamWriter(new FileStream(prefix + ".csv", FileMode.CreateNew, FileAccess.Write));
-		writer.WriteLine("h3,latDeg,lngDeg,initialM,staticM,downstream,flowM3s,lake" + (density == null ? "" : ",peoplePerKm2"));
+		writer.WriteLine("h3,latDeg,lngDeg,initialM,staticM,downstream,flowM3s,lake" + (density == null ? "" : ",peoplePerKm2") + ",riverGrade,seasonalRiver");
 		for (int i = 0; i < original.Length; i++)
 		{
 			int lake = LakeAt(facts, i);
 			var row = FormattableString.Invariant(
 				$"{ball.CellIds[i]:x},{ball.Geo.LatDeg[i]},{ball.Geo.LngDeg[i]},{original[i]},{facts.HeightM[i]},{facts.Rivers.Downstream[i]},{facts.Rivers.DischargeM3s(i):F3},{lake}");
-			writer.WriteLine(density == null ? row : row + FormattableString.Invariant($",{density[i]:F6}"));
+			if (density != null) row += FormattableString.Invariant($",{density[i]:F6}");
+			writer.WriteLine($"{row},{grades[i]},{(facts.Rivers.IsSeasonal(i) ? 1 : 0)}");
 		}
 	}
 }

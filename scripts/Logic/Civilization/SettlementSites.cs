@@ -1,10 +1,11 @@
 using System;
 using System.Collections.Generic;
+using World.Utils;
 
 namespace World.Logic;
 
 /// <summary>聚落占地与分裂选址。每局的承载场和搜索半径固定，正常推进只会增加已占格。</summary>
-internal sealed class SettlementSites(int[][] neighbors, float[] capacity, int searchHops)
+internal sealed class SettlementSites(ReadOnlyColumn<ReadOnlyRow<int>> neighbors, float[] capacity, int searchHops)
 {
 	const float MinimumCellCapacity = 1f;
 	enum Occupancy : byte { Vacant, Settled, NoExpansionSite }

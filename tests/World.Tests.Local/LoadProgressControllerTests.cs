@@ -30,18 +30,6 @@ internal static class LoadProgressControllerTests
 		Program.True(controller.Step == 0, "负序号没有夹到 0。");
 	}
 
-	public static void CompleteFillsAndStops()
-	{
-		var controller = new LoadProgressController();
-		controller.Init(7, "装配");
-		controller.Update(3, "构建");
-		controller.Complete();
-		Program.True(!controller.IsActive && controller.Step == 7, "完成后没有置满并结束。");
-
-		controller.Update(5, "迟到");
-		Program.True(controller.Step == 7 && !controller.IsActive, "结束后仍接受了上报。");
-	}
-
 	public static void RejectsInvalidTotal()
 	{
 		var controller = new LoadProgressController();

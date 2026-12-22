@@ -17,14 +17,39 @@ static class Program
 
 	static int Main(string[] args)
 	{
+		if (args is ["--geography-audit"] or ["--geography-audit", "--validation"])
+		{
+			GeographyAudit.Run(args.Length == 2);
+			return 0;
+		}
+		if (args.Length > 0 && args[0] == "--generation-profile")
+		{
+			int rounds = 1;
+			if (args.Length is < 2 or > 3 || args.Length == 3 && (!int.TryParse(args[2], out rounds) || rounds < 1))
+			{
+				Console.Error.WriteLine("Usage: --generation-profile <new.csv> [rounds]");
+				return 2;
+			}
+			WorldGenerationProfile.Run(args[1], rounds);
+			return 0;
+		}
+		if (args is ["--flow-profile"])
+			return FlowPreparationProfile.Run();
+		if (args.Length is 1 or 2 && args[0] == "--map-load-profile")
+			return MapLoadProfile.Run(args.Length == 2 ? args[1] : null);
+		if (args.Length >= 1 && args[0] == "--world-quality")
+		{
+			if (args.Length is not (2 or 3) || (args.Length == 3 && args[2] != "--validation"))
+			{
+				Console.Error.WriteLine("Usage: --world-quality <directory> [--validation]");
+				return 2;
+			}
+			WorldQualityAudit.Run(args[1], args.Length == 3);
+			return 0;
+		}
 		if (args is ["--civilization-audit"])
 		{
 			CivilizationTurnAudit.Run();
-			return 0;
-		}
-		if (args.Length is 2 or 3 && args[0] == "--static-climate-audit")
-		{
-			StaticClimateAudit.Run(args[1].Split(',').Select(int.Parse).ToArray(), args.Length == 3 ? args[2] : null);
 			return 0;
 		}
 		if (args.Length is 3 or 4 && args[0] == "--static-landscape-audit")
@@ -48,36 +73,6 @@ static class Program
 			RiverNetworkAudit.Run(int.Parse(args[1]), int.Parse(args[2]), args[3]);
 			return 0;
 		}
-		if (args.Length == 1 && args[0] == "--seasonal-circulation")
-			return SeasonalCirculationExperiment.Run();
-
-		if (args.Length == 1 && args[0] == "--conservative-circulation")
-			return SeasonalCirculationExperiment.RunConservativeTransport();
-
-		if (args.Length == 1 && args[0] == "--low-wind-audit")
-			return SeasonalCirculationExperiment.RunConservativeTransport(SeasonalCirculationExperiment.Audit.LowWind);
-
-		if (args.Length == 1 && args[0] == "--low-wind-thermal")
-			return SeasonalCirculationExperiment.RunConservativeTransport(SeasonalCirculationExperiment.Audit.Thermal);
-
-		if (args.Length == 1 && args[0] == "--low-wind-annual")
-			return SeasonalCirculationExperiment.RunConservativeTransport(SeasonalCirculationExperiment.Audit.Annual);
-
-		if (args.Length == 1 && args[0] == "--wind-production")
-			return ProductionWindCheck.Run();
-
-		if (args.Length == 1 && args[0] == "--pressure-response")
-			return PressureResponseAudit.Run();
-
-		if (args.Length == 1 && args[0] == "--monsoon-wind")
-			return MonsoonWindAudit.Run();
-
-		if (args.Length == 1 && args[0] == "--controlled-monsoon")
-			return ControlledMonsoonAudit.Run();
-
-		if (args.Length == 1 && args[0] == "--pressure-smoothing")
-			return PressureSmoothingAudit.Run();
-
 		if (args.Length > 0 && args[0] == "--world-regression")
 		{
 			if (args.Length > 3 || (args.Length > 1 && !int.TryParse(args[1], out _)))
@@ -95,16 +90,9 @@ static class Program
 			return 0;
 		}
 
-		if (args.Length > 0 && args[0] == "--crust")
-		{
-			WorldSmoke.ExportCrust(args.Length > 1 ? int.Parse(args[1]) : 3);
-			return 0;
-		}
-
 		if (args.Length > 0 && args[0] == "--world")
 		{
 			WorldSmoke.Run(args.Length > 1 ? int.Parse(args[1]) : 3,
-				args.Length > 2 && !args[2].StartsWith("--") ? int.Parse(args[2]) : 0,
 				Array.IndexOf(args, "--csv") >= 0);
 			return 0;
 		}

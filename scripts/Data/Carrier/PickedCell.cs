@@ -9,10 +9,9 @@ public struct PickedCell
 {
 	public ulong CellId;
 	public int Index;
-	public float LatDeg, LngDeg, ElevM;
+	public float LatDeg, LngDeg;
+	public CellEnvironment Environment;
 	public bool IsLand;
 	public float LandFraction;
-	public int LandmassId;
 	public int DistToCoast, DistToLand;
-	public BiomeType? Biome;
 }

@@ -24,12 +24,17 @@ internal static class RiverNetworkAudit
 		var (_, terrain) = MapSamples.BaseSurface(facts.Ball, spec);
 		var rivers = facts.Rivers;
 
-		var grades = RiverDisplayHierarchy.Build(rivers);
-		var report = new { Morphology = Measure(facts.Ball, facts.HeightM, rivers.Downstream, rivers.IsRiver,
-			rivers.Routing.FillDepthM), Grades = Enumerable.Range(0, 4).Select(grade =>
-			new { Grade = grade, Cells = Enumerable.Range(0, grades.Length).Count(i => rivers.IsRiver[i] && grades[i] == grade) }),
-
-			Initial = MeasureTerrain(facts.Ball, terrain.HeightM) };
+		// 新地图的填洼诊断只在导出时生成，审查实际写入的列。
+		var fill = GeographySnapshotCapture.Capture(facts, Guid.NewGuid(), "River audit", "", DateTimeOffset.UtcNow, "audit")
+			.Hydrology.Rivers.Routing.FillDepthM;
+		var grades = RiverDisplayHierarchy.Build(facts);
+		var report = new
+		{
+			Morphology = Measure(facts.Ball, facts.HeightM, rivers.Downstream, rivers.IsRiver, fill),
+			Grades = Enumerable.Range(0, 4).Select(grade =>
+				new { Grade = grade, Cells = Enumerable.Range(0, grades.Length).Count(i => rivers.IsRiver[i] && grades[i] == grade) }),
+			Initial = MeasureTerrain(facts.Ball, terrain.HeightM.ToArray())
+		};
 		File.WriteAllText(Path.Combine(output, "report.json"), JsonSerializer.Serialize(report,
 			new JsonSerializerOptions { WriteIndented = true }));
 		using var csv = new StreamWriter(Path.Combine(output, "cells.csv"));
@@ -38,7 +43,7 @@ internal static class RiverNetworkAudit
 		{
 			Vector3 p = facts.Ball.CellDirs[cell];
 			csv.WriteLine($"{p.X:R},{p.Y:R},{p.Z:R},{facts.HeightM[cell]:R},{rivers.Downstream[cell]},"
-				+ $"{(rivers.IsRiver[cell] ? 1 : 0)},{rivers.Routing.FillDepthM[cell]:R},{rivers.DischargeM3s(cell):R},"
+				+ $"{(rivers.IsRiver[cell] ? 1 : 0)},{fill[cell]:R},{rivers.DischargeM3s(cell):R},"
 				+ $"{grades[cell]}");
 		}
 		Console.WriteLine(JsonSerializer.Serialize(report));
@@ -46,18 +51,17 @@ internal static class RiverNetworkAudit
 
 	static object MeasureTerrain(Ball ball, float[] heights)
 	{
-		var surface = new HydrologyRoutingSurface();
-		surface.Generate(ball, heights, 0);
-		var flow = new H3Hydrology();
-		flow.Generate(ball, surface.RoutingHeightM, 0);
-		return Measure(ball, heights, flow.Downstream, heights.Select(h => h > 0).ToArray(), surface.FillDepthM);
+		var spill = BasinSpillSurface.Build(ball, heights, 0);
+		var flow = new HydrologyFlowTopology(ball, spill, 0);
+		var depth = spill.Zip(heights, (level, height) => level - height).ToArray();
+		return Measure(ball, heights, flow.Downstream, heights.Select(h => h > 0).ToArray(), depth);
 	}
 
-	internal static object Measure(Ball ball, float[] height, int[] downstream, bool[] mapped, float[] fill)
+	static object Measure(Ball ball, IReadOnlyList<float> height, IReadOnlyList<int> downstream, IReadOnlyList<bool> mapped, IReadOnlyList<float> fill)
 	{
 		int edges = 0, straight = 0, longRuns = 0, filledLongRuns = 0;
 		var lengths = new List<int>();
-		for (int cell = 0; cell < height.Length; cell++)
+		for (int cell = 0; cell < height.Count; cell++)
 		{
 			int next = downstream[cell];
 			if (!mapped[cell] || next < 0) continue;
@@ -82,11 +86,11 @@ internal static class RiverNetworkAudit
 			lengths.Add(steps);
 		}
 		lengths.Sort();
-		return new { Cells = height.Length, MappedEdges = edges, StraightPairs = straight,
+		return new { Cells = height.Count, MappedEdges = edges, StraightPairs = straight,
 			LongStraightStarts = longRuns, FilledLongStraightStarts = filledLongRuns,
 			LongestStraightEdges = lengths.Count > 0 ? lengths[^1] : 0,
 			StraightLengthP95 = lengths.Count > 0 ? lengths[(int)(.95 * (lengths.Count - 1))] : 0,
 			HighlandCells = height.Count(h => h >= 1500), FilledMappedCells =
-				Enumerable.Range(0, height.Length).Count(i => mapped[i] && fill[i] > .01f) };
+				Enumerable.Range(0, height.Count).Count(i => mapped[i] && fill[i] > .01f) };
 	}
 }

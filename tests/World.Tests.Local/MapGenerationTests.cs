@@ -24,13 +24,20 @@ internal static class MapGenerationTests
 {
 	internal static void CancellationDoesNotPublishMap()
 	{
+		CancelAtStage("terrain");
+		CancelAtStage("hydrology");
+		CancelAtStage("index");
+	}
+
+	static void CancelAtStage(string stage)
+	{
 		using var cancellation = new CancellationTokenSource();
 		var job = new WorldGenerationJob();
 		var work = new List<WorkSignal>();
 		job.Signal += signal =>
 		{
 			work.Add(signal);
-			if (signal.StageId == "terrain") cancellation.Cancel();
+			if (signal.StageId == stage) cancellation.Cancel();
 		};
 		try
 		{
@@ -39,7 +46,7 @@ internal static class MapGenerationTests
 		}
 		catch (OperationCanceledException error) when (error.CancellationToken == cancellation.Token)
 		{
-			Program.True(work[^1].StageId == "terrain"
+			Program.True(work[^1].StageId == stage
 				&& work.All(s => s.Kind is not (WorkSignalKind.JobCompleted or WorkSignalKind.JobFailed)),
 				"中途取消应停止后续阶段，不报告成功或生成失败");
 		}
@@ -47,7 +54,7 @@ internal static class MapGenerationTests
 
 	internal static void AllLayoutsUseStaticGeneration()
 	{
-		var coastlines = new Dictionary<ContinentLayout, bool[]>();
+		var coastlines = new Dictionary<ContinentLayout, IReadOnlyList<bool>>();
 		foreach (var layout in Enum.GetValues<ContinentLayout>())
 		{
 			var config = new GenerationConfig
@@ -61,11 +68,9 @@ internal static class MapGenerationTests
 			var facts = result.Source.Facts;
 			Program.True(result.Seed == 777 && facts.SeaLevelM == 100 && facts.Plates.Length == 10,
 				$"{layout} 应采用已应用的种子、海平面和板块数");
-			var expected = StaticWorldGenerator.Generate(facts.Ball, spec, style: StaticTerrainStyle.Regional,
-				climateStyle: StaticClimateStyle.TerrainDriven).Facts;
+			var expected = StaticWorldGenerator.Generate(facts.Ball, spec, style: StaticTerrainStyle.Regional).Facts;
 			Program.True(facts.HeightM.SequenceEqual(expected.HeightM)
-				&& facts.PrecipitationMm.SequenceEqual(expected.PrecipitationMm)
-				&& facts.TemperatureC.SequenceEqual(expected.TemperatureC), $"{layout} 的地形和气候应可复现");
+				&& facts.EnvironmentByCell.SequenceEqual(expected.EnvironmentByCell), $"{layout} 的地形和气候应可复现");
 			var resolved = ContinentLayouts.Resolve(spec);
 			if (coastlines.TryGetValue(resolved, out var coast))
 				Program.True(coast.SequenceEqual(facts.FinalLand), "自动布局应与同种子解析出的指定布局相同");
@@ -86,7 +91,7 @@ internal static class MapGenerationTests
 		Console.WriteLine($"  res{facts.Ball.Res} 生成 {facts.HeightM.Length:N0} 格，共 {timer.Elapsed.TotalSeconds:F2}s，" +
 			$"河道 {facts.RiverTopology.RiverCellCount:N0} 格，湖泊 {facts.Lakes.LakeCount:N0} 个");
 		Program.True(facts.Ball.Res == WorldGenerationPresets.ProductionRes
-			&& facts.RiverTopology.RiverCellCount > 0 && facts.BiomeByCell.Any(b => b.HasValue),
+			&& facts.RiverTopology.RiverCellCount > 0 && facts.EnvironmentByCell.Any(c => c.Koppen.HasValue),
 			"正式地图应直接具备生产分辨率、河流和生物群系");
 		StaticWaterTests.CheckWater(facts);
 		var pixels = MapExporter.RenderPixels(result.Source, new TerrainMode(result.Source), 128, 64);
@@ -103,8 +108,7 @@ internal static class MapGenerationTests
 			var source = new MapBrowseJob(loader).Run(entry.FilePath, default);
 			var restored = source.Facts;
 			Program.True(restored.HeightM.SequenceEqual(facts.HeightM)
-				&& restored.PrecipitationMm.SequenceEqual(facts.PrecipitationMm)
-				&& restored.BiomeByCell.SequenceEqual(facts.BiomeByCell)
+				&& restored.EnvironmentByCell.SequenceEqual(facts.EnvironmentByCell)
 				&& restored.Rivers.IsRiver.SequenceEqual(facts.Rivers.IsRiver), "地图库重载后地图事实应一致");
 			using var civilization = new CivilizationSession(source, new CivilizationConfig());
 			var connection = civilization.Connection;
@@ -123,12 +127,12 @@ internal static class MapGenerationTests
 		flow.Start();
 		var timer = Stopwatch.StartNew();
 		var outcome = flow.Poll();
-		while (outcome.State == WorldGenerationState.Running && timer.Elapsed < TimeSpan.FromMinutes(3))
+		while (outcome.State == LoadState.Running && timer.Elapsed < TimeSpan.FromMinutes(3))
 		{
 			Thread.Sleep(1);
 			outcome = flow.Poll();
 		}
-		Program.True(outcome.State == WorldGenerationState.Succeeded, $"生成失败 {outcome.Failure?.Message}");
+		Program.True(outcome.State == LoadState.Succeeded, $"生成失败 {outcome.Failure?.Message}");
 		var work = new List<WorkSignal>();
 		while (flow.TryReadProgress(out var signal)) work.Add(signal);
 		var stages = work.Where(s => s.Kind == WorkSignalKind.StageStarted).Select(s => s.StageId);
@@ -136,8 +140,8 @@ internal static class MapGenerationTests
 			&& work[^1].Kind == WorkSignalKind.JobCompleted, "生成进度应按实际工序发布");
 		var result = outcome.Result;
 		Program.True(ReferenceEquals(flow.Poll().Result, result)
-			&& result.Source.Facts is { SourceTimeMa: null, Surface.Projected: null,
-				Rivers.MonthlyDischargeM3s.Length: 12 }, "一次性交付完整地图，无演化会话和轮次");
+			&& result.Source.Facts is { EnvironmentByCell.Count: > 0,
+				Rivers.SeasonalRunoffKm3.Length: > 0 }, "一次性交付完整地图，无演化会话和轮次");
 		return result;
 	}
 }

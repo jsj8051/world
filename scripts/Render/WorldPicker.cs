@@ -53,17 +53,12 @@ public sealed class WorldPicker
 			Index = i,
 			LatDeg = (float)(ll.Lat * 180 / System.Math.PI),
 			LngDeg = (float)(ll.Lng * 180 / System.Math.PI),
-			ElevM = facts.HeightM[i],
+			Environment = facts.EnvironmentByCell[i],
 			IsLand = facts.FinalLand[i],
-			LandFraction = facts.Surface.Projected?.EmergentFraction[i] ?? facts.FinalLandFraction[i],
-			LandmassId = facts.FinalLandmassId[i],
+			LandFraction = facts.FinalLandFraction[i],
 			DistToCoast = facts.FinalDistToCoast[i],
 			DistToLand = facts.FinalDistToLand[i],
-			Biome = facts.BiomeByCell[i],
 		};
 		return true;
 	}
-
-	/// <summary>把高亮切到某格（`null` = 清除）。</summary>
-	public void Highlight(ulong? cellId) => _view?.HighlightCell(cellId);
 }

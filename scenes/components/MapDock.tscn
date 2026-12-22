@@ -1,30 +1,79 @@
-[gd_scene load_steps=5 format=3]
+[gd_scene load_steps=10 format=3]
 
 [ext_resource type="Script" path="res://scripts/UI/Components/MapDock.cs" id="1_dock"]
 [ext_resource type="Theme" path="res://themes/ui_app.tres" id="2_theme"]
 
 [sub_resource type="StyleBoxFlat" id="sb_panel"]
-bg_color = Color(0.851, 0.776, 0.608, 0.95)
+bg_color = Color(0.953, 0.918, 0.82, 0.985)
 border_width_left = 1
 border_width_top = 1
 border_width_right = 1
-border_width_bottom = 1
-border_color = Color(0.722, 0.525, 0.043, 0.9)
-content_margin_bottom = 6.0
+border_color = Color(0.77, 0.607, 0.31, 1)
 corner_radius_top_left = 12
 corner_radius_top_right = 12
-corner_radius_bottom_right = 12
-corner_radius_bottom_left = 12
+shadow_color = Color(0.035, 0.02, 0.008, 0.28)
+shadow_size = 7
 
 [sub_resource type="StyleBoxFlat" id="sb_head"]
-bg_color = Color(0.227, 0.173, 0.102, 0.95)
-border_width_left = 1
-border_width_top = 1
-border_width_right = 1
-border_width_bottom = 1
-border_color = Color(0.722, 0.525, 0.043, 1)
-corner_radius_top_left = 12
-corner_radius_top_right = 12
+bg_color = Color(0.202, 0.158, 0.112, 1)
+corner_radius_top_left = 11
+corner_radius_top_right = 11
+content_margin_left = 18.0
+content_margin_right = 12.0
+
+[sub_resource type="StyleBoxFlat" id="sb_tab"]
+bg_color = Color(0.915, 0.866, 0.752, 1)
+corner_radius_top_left = 5
+corner_radius_top_right = 5
+corner_radius_bottom_right = 5
+corner_radius_bottom_left = 5
+content_margin_left = 6.0
+content_margin_right = 6.0
+
+[sub_resource type="StyleBoxFlat" id="sb_hover"]
+bg_color = Color(1, 0.97, 0.87, 1)
+corner_radius_top_left = 5
+corner_radius_top_right = 5
+corner_radius_bottom_right = 5
+corner_radius_bottom_left = 5
+content_margin_left = 6.0
+content_margin_right = 6.0
+
+[sub_resource type="StyleBoxFlat" id="sb_active"]
+bg_color = Color(0.41, 0.266, 0.134, 1)
+border_width_bottom = 2
+border_color = Color(0.83, 0.608, 0.244, 1)
+corner_radius_top_left = 5
+corner_radius_top_right = 5
+corner_radius_bottom_right = 5
+corner_radius_bottom_left = 5
+content_margin_left = 6.0
+content_margin_right = 6.0
+
+[sub_resource type="StyleBoxFlat" id="sb_focus"]
+draw_center = false
+border_width_left = 2
+border_width_right = 2
+border_width_top = 2
+border_width_bottom = 2
+border_color = Color(0.86, 0.62, 0.22, 1)
+corner_radius_top_left = 5
+corner_radius_top_right = 5
+corner_radius_bottom_right = 5
+corner_radius_bottom_left = 5
+
+[sub_resource type="Theme" id="options"]
+Button/styles/normal = SubResource("sb_tab")
+Button/styles/hover = SubResource("sb_hover")
+Button/styles/pressed = SubResource("sb_active")
+Button/styles/hover_pressed = SubResource("sb_active")
+Button/styles/focus = SubResource("sb_focus")
+Button/colors/font_color = Color(0.25, 0.186, 0.107, 1)
+Button/colors/font_hover_color = Color(0.23, 0.15, 0.07, 1)
+Button/colors/font_pressed_color = Color(1, 0.967, 0.876, 1)
+Button/colors/font_hover_pressed_color = Color(1, 0.967, 0.876, 1)
+Button/colors/font_focus_color = Color(0.27, 0.17, 0.09, 1)
+Button/font_sizes/font_size = 16
 
 [node name="MapDock" type="PanelContainer"]
 script = ExtResource("1_dock")
@@ -36,33 +85,74 @@ anchor_left = 0.5
 anchor_top = 1.0
 anchor_right = 0.5
 anchor_bottom = 1.0
-offset_left = -336.0
-offset_top = -30.0
-offset_right = 336.0
-offset_bottom = 50.0
+offset_left = -440.0
+offset_top = -46.0
+offset_right = 440.0
+offset_bottom = 0.0
 grow_horizontal = 2
 grow_vertical = 0
 
 [node name="DockBox" type="VBoxContainer" parent="."]
 layout_mode = 2
-theme_override_constants/separation = 6
+theme_override_constants/separation = 0
 
 [node name="HeadRow" type="PanelContainer" parent="DockBox"]
-custom_minimum_size = Vector2(0, 30)
+unique_name_in_owner = true
+custom_minimum_size = Vector2(0, 46)
 layout_mode = 2
 theme_override_styles/panel = SubResource("sb_head")
 
-[node name="HeadLabel" type="Label" parent="DockBox/HeadRow"]
-custom_minimum_size = Vector2(240, 30)
+[node name="Header" type="HBoxContainer" parent="DockBox/HeadRow"]
 layout_mode = 2
-theme_override_colors/font_color = Color(0.984, 0.961, 0.878, 1)
-theme_override_font_sizes/font_size = 15
-text = "地图 · 世界生成"
-horizontal_alignment = 1
-vertical_alignment = 1
+theme_override_constants/separation = 16
 
-[node name="ModeRow" type="HBoxContainer" parent="DockBox"]
+[node name="Title" type="Label" parent="DockBox/HeadRow/Header"]
 unique_name_in_owner = true
 layout_mode = 2
-size_flags_horizontal = 4
-theme_override_constants/separation = 4
+theme_override_colors/font_color = Color(1, 0.95, 0.82, 1)
+theme_override_font_sizes/font_size = 19
+text = "地图"
+
+[node name="Zoom" type="Label" parent="DockBox/HeadRow/Header"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_colors/font_color = Color(0.98, 0.78, 0.43, 1)
+theme_override_font_sizes/font_size = 16
+
+[node name="Summary" type="Label" parent="DockBox/HeadRow/Header"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(0.916, 0.865, 0.765, 1)
+theme_override_font_sizes/font_size = 16
+horizontal_alignment = 2
+text_overrun_behavior = 3
+
+[node name="Pin" type="Button" parent="DockBox/HeadRow/Header"]
+unique_name_in_owner = true
+layout_mode = 2
+size_flags_vertical = 4
+custom_minimum_size = Vector2(78, 30)
+toggle_mode = true
+text = "固定"
+tooltip_text = "固定面板，移开鼠标后保持展开"
+theme = SubResource("options")
+theme_override_font_sizes/font_size = 15
+
+[node name="Inset" type="MarginContainer" parent="DockBox"]
+layout_mode = 2
+theme_override_constants/margin_left = 16
+theme_override_constants/margin_right = 16
+theme_override_constants/margin_top = 10
+theme_override_constants/margin_bottom = 12
+
+[node name="Options" type="VBoxContainer" parent="DockBox/Inset"]
+unique_name_in_owner = true
+layout_mode = 2
+theme = SubResource("options")
+theme_override_constants/separation = 9
+
+[node name="ModeRow" type="HBoxContainer" parent="DockBox/Inset/Options"]
+unique_name_in_owner = true
+layout_mode = 2
+theme_override_constants/separation = 5

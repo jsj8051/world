@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Threading;
 using Godot;
 using World.Logic;
-using World.Utils;
 
 namespace World.Render;
 
@@ -13,30 +12,34 @@ internal sealed class CurrentLineBuilder(WorldFacts facts, CancellationToken tok
 	const float MergeRadiusCells = 1.0f;   // 近似同路线的合并半径（格距倍数）
 	const float MergeOverlap = 0.55f;      // 重叠超过此占比的整条丢弃
 
-	readonly float[] _warmth = facts.OceanCurrentWarmth;
-
-	protected override int SeedCount => 2600;
+	protected override int SeedCount => 5500;
 	protected override float MinSpeedMul => 0.45f;
 	protected override float FilledSpeed => 0.10f;
 	protected override float MinSeedSpeed => 0.32f;
-	protected override float BaseWidthPx => 2.8f;
-	protected override float WidthPerStrengthPx => 1.2f;
 
-	internal override RibbonMeshData Build()
+	protected override bool PrepareField()
 	{
-		if (facts.OceanCurrentDirection?.Length != CellDirs.Length) return null;
+		if (facts.OceanCurrentDirection?.Length != CellDirs.Length) return false;
 		Land = facts.FinalLand;
 		BuildField(facts.OceanCurrentDirection, facts.OceanCurrentStrength);
-		return BuildMesh(MergeLines(BuildLines()));
+		return true;
 	}
 
-	/// <summary>冷暖色带与"冷暖"档同源；弱流去饱和，强流更亮。</summary>
-	protected override Color ColorAt(int cell, float strength)
+	protected override Func<FlowPoint, FlowStyle> CaptureStyle()
 	{
-		float warmth = _warmth[Math.Clamp(cell, 0, _warmth.Length - 1)];
-		var c = ColorRamp.RampSampleSmooth(OceanCurrentMode.WarmthStops, (warmth + 1f) * 0.5f);
-		c = new Color(0.92f, 0.94f, 1f).Lerp(c, 0.45f + 0.55f * strength);
-		return c * (0.50f + 0.50f * strength);
+		var warmth = facts.OceanCurrentWarmth;
+		var strength = facts.OceanCurrentStrength;
+		return point => StyleAt(warmth[point.Cell], strength[point.Cell]);
+	}
+
+	// 冷暖值以零为中心，赤道附近和纬向流接近中性。强度直接使用世界快照，避免积分速度的下限抬高弱流密度。
+	internal static FlowStyle StyleAt(float warmth, float strength)
+	{
+		var neutral = new Color(0.70f, 0.78f, 0.82f);
+		var extreme = warmth < 0f ? new Color(0.025f, 0.26f, 1f) : new Color(1f, 0.065f, 0.025f);
+		var tint = neutral.Lerp(extreme, MathF.Sqrt(Math.Clamp(MathF.Abs(warmth), 0f, 1f)));
+		float intensity = Math.Clamp(strength, 0f, 1f);
+		return new FlowStyle(tint, 1.8f + intensity, MathF.Sqrt(intensity));
 	}
 
 	/// <summary>
@@ -44,48 +47,51 @@ internal sealed class CurrentLineBuilder(WorldFacts facts, CancellationToken tok
 	/// <see cref="MergeRadiusCells"/> 格内"；重叠超过 <see cref="MergeOverlap"/> 的整条丢弃。
 	/// 只保留长线即可保住主干；被丢弃的是同一条支流上的重复光带。
 	/// </summary>
-	List<FlowLine> MergeLines(List<FlowLine> lines)
+	protected override List<FlowLine> SelectLines(List<FlowLine> lines)
 	{
 		if (lines.Count < 2) return lines;
 
-		lines.Sort(static (a, b) => b.Pts.Length.CompareTo(a.Pts.Length));
+		lines.Sort(static (a, b) => b.Points.Length.CompareTo(a.Points.Length));
 		var kept = new List<FlowLine>(lines.Count);
-		var pointBuckets = new Dictionary<int, List<Vector3>>(4096);
+		// 每格一个索引链表，0 为空。仅将通过筛选的流线加入，避免为每格创建列表。
+		int capacity = 0;
+		foreach (var line in lines) capacity += line.Points.Length;
+		var heads = new int[CellDirs.Length];
+		var entries = new (Vector3 Position, int Next)[capacity];
+		int used = 0;
 		float cosLimit = Mathf.Cos(GridArc * MergeRadiusCells);
 
 		foreach (var line in lines)
 		{
 			Cancellation.ThrowIfCancellationRequested();
 			int near = 0;
-			for (int i = 0; i < line.Pts.Length; i++)
-				if (HasNearbyPoint(pointBuckets, line.Cells[i], line.Pts[i], cosLimit)) near++;
-
-			if (near > line.Pts.Length * MergeOverlap) continue;
+			float threshold = line.Points.Length * MergeOverlap;
+			foreach (var point in line.Points)
+				if (HasNearbyPoint(point) && ++near > threshold) break;
+			if (near > threshold) continue;
 
 			kept.Add(line);
-			for (int i = 0; i < line.Pts.Length; i++)
+			foreach (var point in line.Points)
 			{
-				int cell = line.Cells[i];
-				if (!pointBuckets.TryGetValue(cell, out var bucket))
-					pointBuckets[cell] = bucket = new List<Vector3>(4);
-				bucket.Add(line.Pts[i]);
+				entries[used] = (point.Position, heads[point.Cell]);
+				heads[point.Cell] = ++used;
 			}
 		}
 		return kept;
-	}
 
-	bool HasNearbyPoint(Dictionary<int, List<Vector3>> pointBuckets, int cell, Vector3 p, float cosLimit)
-	{
-		if (pointBuckets.TryGetValue(cell, out var own) && ContainsNear(own, p, cosLimit)) return true;
-		foreach (int nb in Neighbors[cell])
-			if (pointBuckets.TryGetValue(nb, out var bucket) && ContainsNear(bucket, p, cosLimit)) return true;
-		return false;
-	}
+		bool HasNearbyPoint(FlowPoint point)
+		{
+			if (ContainsNear(point.Cell, point.Position)) return true;
+			foreach (int nb in Neighbors[point.Cell])
+				if (ContainsNear(nb, point.Position)) return true;
+			return false;
+		}
 
-	static bool ContainsNear(List<Vector3> points, Vector3 p, float cosLimit)
-	{
-		foreach (var q in points)
-			if (p.Dot(q) > cosLimit) return true;
-		return false;
+		bool ContainsNear(int cell, Vector3 position)
+		{
+			for (int index = heads[cell]; index != 0; index = entries[index - 1].Next)
+				if (position.Dot(entries[index - 1].Position) > cosLimit) return true;
+			return false;
+		}
 	}
 }

@@ -1,8 +1,7 @@
 using System;
-using System.Threading.Tasks;
-using Godot;                 // 仅 Vector3 结构体（纯值类型）
 using World.Data;
 using World.H3Grid;
+using World.Utils;
 
 namespace World.Logic;
 
@@ -12,47 +11,22 @@ namespace World.Logic;
 /// </summary>
 public sealed class PlateBoundaryFields
 {
-	/// <summary>空场（未建边界时的占位；参与长度校验，不参与计算）。</summary>
-	public static readonly PlateBoundaryFields Empty = new(
-		Array.Empty<float>(), Array.Empty<BoundaryKind>(),
-		Array.Empty<BoundarySideRole>(), Array.Empty<BoundarySideRole>());
-
 	/// <summary>逐边法向相对速率（按边的规范方向 CellA→CellB 计算）。</summary>
-	public float[] EdgeMotion { get; }
+	public ReadOnlyColumn<float> EdgeMotion { get; }
 	/// <summary>逐边类型（汇聚 / 张裂 / 走滑，阈值与山带共用 <see cref="PlateBoundaryOps.ActiveMotion"/>）。</summary>
-	public BoundaryKind[] EdgeKind { get; }
+	public ReadOnlyColumn<BoundaryKind> EdgeKind { get; }
 	/// <summary>逐边 A 侧角色（CellA 所在侧；非汇聚 = None）。</summary>
-	public BoundarySideRole[] EdgeRoleA { get; }
+	public ReadOnlyColumn<BoundarySideRole> EdgeRoleA { get; }
 	/// <summary>逐边 B 侧角色（CellB 所在侧）。</summary>
-	public BoundarySideRole[] EdgeRoleB { get; }
+	public ReadOnlyColumn<BoundarySideRole> EdgeRoleB { get; }
 
-	PlateBoundaryFields(float[] edgeMotion, BoundaryKind[] edgeKind, BoundarySideRole[] edgeRoleA,
+	internal PlateBoundaryFields(float[] edgeMotion, BoundaryKind[] edgeKind, BoundarySideRole[] edgeRoleA,
 		BoundarySideRole[] edgeRoleB)
 	{
-		EdgeMotion = edgeMotion;
-		EdgeKind = edgeKind;
-		EdgeRoleA = edgeRoleA;
-		EdgeRoleB = edgeRoleB;
-	}
-
-	/// <summary>
-	/// 用已保存的逐边结果装配（导入地图用）：原序整表复制，不重算运动 / 分类 / 角色。
-	/// </summary>
-	internal static PlateBoundaryFields FromSaved(float[] edgeMotion, BoundaryKind[] edgeKind,
-		BoundarySideRole[] edgeRoleA, BoundarySideRole[] edgeRoleB)
-	{
-		if (edgeMotion == null) throw new ArgumentNullException(nameof(edgeMotion));
-		if (edgeKind == null) throw new ArgumentNullException(nameof(edgeKind));
-		if (edgeRoleA == null) throw new ArgumentNullException(nameof(edgeRoleA));
-		if (edgeRoleB == null) throw new ArgumentNullException(nameof(edgeRoleB));
-
-		int count = edgeMotion.Length;
-		if (edgeKind.Length != count || edgeRoleA.Length != count || edgeRoleB.Length != count)
-			throw new ArgumentException(
-				$"逐边长度不一致：运动 {count}、类型 {edgeKind.Length}、A 侧 {edgeRoleA.Length}、B 侧 {edgeRoleB.Length}");
-
-		return new PlateBoundaryFields((float[])edgeMotion.Clone(), (BoundaryKind[])edgeKind.Clone(),
-			(BoundarySideRole[])edgeRoleA.Clone(), (BoundarySideRole[])edgeRoleB.Clone());
+		EdgeMotion = ReadOnlyColumn.Own(edgeMotion);
+		EdgeKind = ReadOnlyColumn.Own(edgeKind);
+		EdgeRoleA = ReadOnlyColumn.Own(edgeRoleA);
+		EdgeRoleB = ReadOnlyColumn.Own(edgeRoleB);
 	}
 
 	/// <summary>由边界集、板块表与逐格壳型算逐边事实。入参须同属一次板块划分。</summary>
@@ -70,27 +44,35 @@ public sealed class PlateBoundaryFields
 
 		int edgeCount = boundaries.Edges.Length;
 		var edgeMotion = new float[edgeCount];
+		BackgroundParallelism.ForEachIndex(edgeCount, k =>
+		{
+			var edge = boundaries.Edges[k];
+			edgeMotion[k] = PlateBoundaryOps.MotionOfEdge(ball.CellDirs[edge.CellA], ball.CellDirs[edge.CellB],
+				plates[edge.PlateA], plates[edge.PlateB]);
+		});
+		return Classify(boundaries, plates, crust, edgeMotion);
+	}
+
+	/// <summary>同一对板块的不同边可能跨越不同壳型，按每条边的实际两侧决定上下盘。</summary>
+	internal static PlateBoundaryFields Classify(PlateBoundarySet boundaries, Plate[] plates, CrustField crust, float[] edgeMotion)
+	{
+		int edgeCount = boundaries.Edges.Length;
+		if (edgeMotion.Length != edgeCount)
+			throw new ArgumentException("边界运动与边数不一致", nameof(edgeMotion));
 		var edgeKind = new BoundaryKind[edgeCount];
 		var edgeRoleA = new BoundarySideRole[edgeCount];
 		var edgeRoleB = new BoundarySideRole[edgeCount];
-		Parallel.For(0, edgeCount, k =>
+		for (int k = 0; k < edgeCount; k++)
 		{
-			PlateBoundaryEdge edge = boundaries.Edges[k];
-			float motion = PlateBoundaryOps.MotionOfEdge(ball.CellDirs[edge.CellA], ball.CellDirs[edge.CellB],
-				plates[edge.PlateA], plates[edge.PlateB]);
-			BoundaryKind kind = PlateBoundaryOps.KindOf(motion);
-			bool densityRides = PlateBoundaryOps.Overrides(edge.PlateA, edge.PlateB, plates);
-			bool aRides = PlateBoundaryOps.Rides(crust.Type[edge.CellA], crust.Type[edge.CellB], densityRides);
-			bool bRides = PlateBoundaryOps.Rides(crust.Type[edge.CellB], crust.Type[edge.CellA], !densityRides);
-			edgeMotion[k] = motion;
-			edgeKind[k] = kind;
-			edgeRoleA[k] = kind == BoundaryKind.Convergent
-				? (aRides ? BoundarySideRole.Overriding : BoundarySideRole.Underthrusting)
-				: BoundarySideRole.None;
-			edgeRoleB[k] = kind == BoundaryKind.Convergent
-				? (bRides ? BoundarySideRole.Overriding : BoundarySideRole.Underthrusting)
-				: BoundarySideRole.None;
-		});
+			float motion = edgeMotion[k];
+			if (!float.IsFinite(motion)) throw new ArgumentException($"边 {k} 的运动不是有限值", nameof(edgeMotion));
+			edgeKind[k] = PlateBoundaryOps.KindOf(motion);
+			if (edgeKind[k] != BoundaryKind.Convergent) continue;
+			var edge = boundaries.Edges[k];
+			bool aRides = PlateBoundaryOps.Overrides(edge, crust, plates);
+			edgeRoleA[k] = aRides ? BoundarySideRole.Overriding : BoundarySideRole.Underthrusting;
+			edgeRoleB[k] = aRides ? BoundarySideRole.Underthrusting : BoundarySideRole.Overriding;
+		}
 
 		return new PlateBoundaryFields(edgeMotion, edgeKind, edgeRoleA, edgeRoleB);
 	}

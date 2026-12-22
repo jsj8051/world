@@ -1,20 +1,6 @@
-// 世界参数表 · 默认档（"地球档"）—— 世界的默认定义就在这里
-//
-// 【位置】参数 JSON 只有这一个家：项目根 **res/params/**（2026-10-11 由 data/ + userdata/params/ 迁入）。
-//   读取一律从 res/ 来（World.Assets.WorldParamStore 定位内容根 → res/params/）。
-//
-// 【两个文件的分工】
-//   · res/params/world_params.json        = 本档，**正库存档**：默认世界的唯一定义（代码里没有第二份）；
-//   · res/params/world_params.user.json   = **用户档**（可写，UI 改参数就写它）：**整份覆盖**本档；
-//                                           不存在 = 没有任何用户改动（等价于照抄本档）。
-//   ⇒ 改「世界默认」= 改本档（会影响全部诊断读数与跨 seed 验收，谨慎）；
-//     想自己调着玩 ⇒ 别改本档，改用户档（或让 UI 去写它；删掉用户档 = 恢复出厂）。
-//
-// 【字段】必须完整（每个字段都要有）。字段名 / 类型由 WorldSpec 及三个阶段 spec 定义，
-//   含义见 scripts/Data/Spec/*.cs 的属性注释；拼错字段名会在读取时报错（不静默忽略）。
-//   ⚠️ **不做字段补齐**（用户拍板"直接反序列化，不补齐"）：
-//     本档里**漏写**字段 ⇒ 该字段沿用 spec 的属性初值（出厂值），不报错、也不清零。请写全。
-//   守卫：本档数值须与 `TerrainSpec` / `PlateSpec` 属性初值逐字一致（tests/ 恢复后由测试钉住）。
+// 世界生成默认档。编辑器从项目目录读取，导出后从资源包读取。
+// 页面设置只覆盖已选字段，命名档案单独保存在 userdata/configs/generation_profiles.json。
+// WorldSpec 及其四个配置段定义字段名和类型。漏写字段沿用属性初值，未知字段会报错。
 {
   "Seed": 42,
 
@@ -110,17 +96,9 @@
     "ErosionSteps": 4,
     "ErosionDeposition": 0.25,
     "PlainsIncisionM": 5,
-    "HypsometricGamma": 1.2,
-    "HypsometricTailCompress": 0.4,
 
     "OceanShallowestM": -1.1,
     "OceanDeepestM": -558,
-
-    "RidgeCrestDepthM": -143.5,
-    "RidgeAgeDepthM": 143.5,
-    "RidgeAgeSpanKm": 3105,
-    "RidgeCrestRiseM": 26.6,
-    "RidgeBandKm": 564,
 
     "AbyssHillLargeM": 15.9,
     "AbyssHillFineM": 4.8,
@@ -132,22 +110,7 @@
     "SlopeBottomM": -200,
     "SlopeSpanKm": 828,
     "MarginWidenKm": 659,
-    "ActiveMarginBandKm": 922,
-
-    "ArcCrestDepthM": -85,
-    "ArcRiseM": 117,
-    "ArcOffsetKm": 376,
-    "ArcBandKm": 320,
-    "ArcIslandPeakM": 128,
-
-    "TrenchDepthM": 170,
-    "TrenchConvDepthM": 175,
-    "TrenchBandKm": 320,
-    "TrenchMinCoastKm": 132,
-    "TrenchFullCoastKm": 414,
-
-    "OceanSmoothPasses": 6,
-    "TrenchSmoothPasses": 1
+    "OceanSmoothPasses": 6
   },
 
   "OceanFloor": {
@@ -158,62 +121,14 @@
   },
 
   "Climate": {
-    "Months": 12,
     "ObliquityDeg": 23.44,
     "RotationSpeed": 1,
     "Prograde": true,
-    "Insolation": 1,
-    "LapseRateCPerKm": 6,
-
-    "EquatorBaseC": 52,
-    "PolarBaseC": -22,
-    "LatitudeExponent": 1.1,
-    "TiltCoolingC": 25,
-    "InsolationGlobalC": 24,
-    "InsolationLatitudeC": 12,
-    "MeridionalHeatDiffusivity": 0.08,
-    "OceanCurrentWarmthC": 5,
-
-    "SeasonalBaseC": 25,
-    "OceanThermalTimeMonths": 4,
-    "LandThermalTimeMonths": 1,
-    "CoastalHeatExchangePerMonth": 2,
-    "CoastalHeatExchangeLengthKm": 500,
-    "AlbedoCoolingC": 10,
-    "AlbedoOcean": 0.06,
-    "AlbedoLand": 0.15,
-    "AlbedoSnow": 0.45,
-    "AlbedoIceCap": 0.65,
-    "IceMeltC": 0,
-    "IceFullC": -8,
-    "AlpineElevNorm": 0.5,
-
-    "WetCoolingCPerMm": 0.004,
-    "WetCoolingFeedback": 0.3,
-
-    "PressureThermalGain": 1.2,
-    "PressureThermalSmoothKm": 650,
-    "PressureBeltShiftFactor": 0.3,
-
-    "LatitudeBuckets": 36,
-    "FrictionSurface": 0.00004,
-    "FrictionLandFactor": 2,
-    "FrictionLowFactor": 0.5,
-    "FrictionFreeFactor": 0.3,
-    "WindSpeedRefMs": 12,
-
-    "PrecipBaseMmPerMonth": 30,
-    "PrecipItczMmPerMonth": 235,
-    "PrecipPolarFrontMmPerMonth": 100,
-    "PrecipSubtropicalSuppression": 0.85,
-    "PrecipNoiseAmount": 0.12,
-    "PrecipNoiseWavelengthKm": 4000,
-    "OrographicGain": 0.5,
-
-    "OceanIterations": 300,
-    "OceanSorOmega": 1.7,
-    "OceanBetaScale": 1,
-    "OceanThermalWindWeight": 0.15,
-    "OceanStrengthGain": 8
+    "TemperatureOffset": 0,
+    "RainfallOffset": 0,
+    "SeasonalContrast": 1,
+    "MonsoonStrength": 1,
+    "RegionalScaleKm": 2600,
+    "RainShadowStrength": 0.5
   }
 }

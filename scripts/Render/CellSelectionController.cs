@@ -10,12 +10,13 @@ public partial class CellSelectionController : Node, ICellSelectionSource
 {
 	WorldView _view;
 	WorldPicker _picker;
-	Camera3D _camera;
 	PointerGesture _gesture = new();
 	ulong? _selectedCellId;
 	bool _inputEnabled = true;
 
 	public event Action<PickedCell?> CellPicked;
+	internal ulong? SelectedCellId => _selectedCellId;
+	internal Camera3D PickingCamera { get; private set; }
 	public bool InputEnabled
 	{
 		get => _inputEnabled;
@@ -30,7 +31,7 @@ public partial class CellSelectionController : Node, ICellSelectionSource
 	public void Bind(WorldView view)
 	{
 		if (view == null) throw new ArgumentNullException(nameof(view));
-		var picker = view.CreatePicker(_camera);
+		var picker = view.CreatePicker(PickingCamera);
 		_view?.SetHighlight(null);
 		_view = view;
 		_picker = picker;
@@ -40,15 +41,19 @@ public partial class CellSelectionController : Node, ICellSelectionSource
 
 	public void UpdateCamera(Camera3D camera)
 	{
-		_camera = camera;
+		PickingCamera = camera;
 		_picker?.SetCamera(camera);
 	}
+
+	/// <summary>只读取屏幕位置对应的格，不改变点选状态或高亮。</summary>
+	internal PickedCell? CellAt(Vector2 position)
+		=> InputEnabled && _picker != null && _picker.TryPick(position, out var cell) ? cell : null;
 
 	public override void _UnhandledInput(InputEvent @event)
 	{
 		if (!InputEnabled || _picker == null) return;
 		if (_gesture.Feed(@event, out var at) != PointerIntent.Click) return;
-		if (_picker.TryPick(at, out var cell))
+		if (CellAt(at) is PickedCell cell)
 		{
 			_selectedCellId = cell.CellId;
 			_view.SetHighlight(cell.CellId);

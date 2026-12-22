@@ -11,26 +11,19 @@ internal readonly record struct TerrainSample(Color Pigment, float Height, float
 {
 	internal static TerrainSample Read(WorldFacts facts, int i)
 	{
-		BiomeType? biome = facts.BiomeByCell[i];
-		bool land = facts.FinalLand[i] && biome.HasValue;
-		float height = facts.HeightM[i] - facts.SeaLevelM;
-		bool lake = !land && facts.FinalLand[i];
-		if (lake)
-		{
-			int depression = facts.Lakes.DepressionIdOf[i];
-			int lakeIndex = facts.Lakes.LakeOfBasin[depression];
-			height = facts.HeightM[i] - facts.Lakes.SurfaceElevationM[lakeIndex];
-		}
+		var surface = facts.Surface[i];
+		bool land = !surface.IsWater;
+		bool lake = surface.Kind == SurfaceKind.Lake;
 		var dir = facts.Ball.CellDirs[i];
 		Vector3 east = Vector3.Up.Cross(dir).Normalized();
 		Vector3 northwest = (dir.Cross(east) - east).Normalized();
 		float shade = 0, roughness = 0;
 		int sameSurface = 0;
-		Color pigment = land ? Vegetation(biome.Value, facts.PrecipitationMm[i]) * 2f : Colors.Black;
+		Color pigment = land ? LandPigment(facts.EnvironmentByCell[i]) * 2f : Colors.Black;
 		foreach (int j in facts.Ball.CellNeighbors[i])
 		{
-			if (facts.BiomeByCell[j].HasValue != land || facts.FinalLand[j] != facts.FinalLand[i]) continue;
-			if (land) pigment += Vegetation(facts.BiomeByCell[j].Value, facts.PrecipitationMm[j]);
+			if (facts.Surface[j].Kind != surface.Kind) continue;
+			if (land) pigment += LandPigment(facts.EnvironmentByCell[j]);
 			float rise = facts.HeightM[j] - facts.HeightM[i];
 			roughness += MathF.Abs(rise);
 			shade -= rise * (facts.Ball.CellDirs[j] - dir).Normalized().Dot(northwest);
@@ -45,19 +38,29 @@ internal readonly record struct TerrainSample(Color Pigment, float Height, float
 		if (!land && !lake) shore -= Math.Min(5, Math.Max(0, facts.FinalDistToLand[i] - 1)) * 0.47f;
 		if (land) pigment /= 2 + sameSurface;
 		pigment.A = land ? 1f : 0f;
-		float moisture = Math.Clamp(facts.PrecipitationMm[i] / 1600f, 0f, 1f);
+		float moisture = ClimateGrades.Normalize(facts.EnvironmentByCell[i].Rainfall);
 		float river = 0f;
 		if (land && facts.Rivers.IsRiver[i])
 		{
 			double flow = facts.Rivers.DischargeM3s(i);
-			int grade = RiverDisplayHierarchy.Classify(flow, facts.Rivers.FlowAccumKm2[i]);
+			int grade = RiverDisplayHierarchy.Classify(flow);
 			river = 0.25f * (grade + 1);
+			if (facts.Rivers.IsSeasonal(i)) river *= 0.4f;
 		}
-		return new TerrainSample(pigment, height, shore, light, relief,
-			facts.HotMonthC[i], moisture, river, lake);
+		return new TerrainSample(pigment, surface.RelativeHeightM, shore, light, relief,
+			SummerTint(facts.Rules, facts.EnvironmentByCell[i]), moisture, river, lake);
 	}
 
-	static Color Vegetation(BiomeType biome, float precipitation)
+	static Color LandPigment(CellEnvironment cell) => Vegetation(cell.Koppen.Value, ClimateGrades.Normalize(cell.Rainfall));
+
+	// 与积雪着色器的融雪色带对齐。
+	static float SummerTint(EnvironmentRules rules, CellEnvironment cell)
+	{
+		ReadOnlySpan<float> tint = [-12, 2, 8, 15, 20, 26, 32];
+		return tint[(int)rules.TemperatureAt(cell, 7, true)];
+	}
+
+	internal static Color Vegetation(BiomeType biome, float moisture)
 	{
 		Color baseColor = biome switch
 		{
@@ -74,7 +77,7 @@ internal readonly record struct TerrainSample(Color Pigment, float Height, float
 			_ => new(0.30f, 0.47f, 0.29f)
 		};
 		if (biome == BiomeType.IceCap) return baseColor;
-		float wetness = Math.Clamp(precipitation / 1900f, 0, 1);
+		float wetness = Math.Clamp(moisture, 0, 1);
 		return baseColor.Lerp(new Color(0.10f, 0.31f, 0.21f), 0.4f * wetness);
 	}
 }

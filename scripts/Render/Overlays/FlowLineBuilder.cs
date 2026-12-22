@@ -1,3 +1,4 @@
+using World.Data;
 using System;
 using System.Collections.Generic;
 using System.Threading;
@@ -8,7 +9,7 @@ using World.Utils;
 
 namespace World.Render;
 
-/// <summary>每次构建独享流场、寻格索引和随机序列。积分和顶点打包都在后台完成。</summary>
+/// <summary>固定一次请求的流场，双向积分并分配动画相位。只读寻格索引随球壳复用。</summary>
 internal abstract class FlowLineBuilder
 {
 	protected const float StepCells = 0.4f;              // 积分步长 = 邻格中心距 × 此系数（res4 约 18.6 km）
@@ -17,30 +18,26 @@ internal abstract class FlowLineBuilder
 	protected const int MaxTraceSteps = 260;
 	protected const float MinTraceSpeed = 0.22f;         // 低于此流速视为无场（积分到边界）
 
-	/// <summary>线头/线尾淡出区宽度（占线长比例）：两端各 7% 内收到全透明。</summary>
-	const float EndTaperWidth = 0.07f;
-
 	// 场与几何
-	protected readonly Vector3[] CellDirs;
+	protected readonly ReadOnlyColumn<Vector3> CellDirs;
 	protected Vector3[] SmoothDirs;
 	protected float[] Speed;
-	protected bool[] Land;
-	protected readonly int[][] Neighbors;
-	readonly float Radius;
+	protected ReadOnlyColumn<bool> Land;
+	protected readonly ReadOnlyColumn<ReadOnlyRow<int>> Neighbors;
+	readonly float _radius;
 	protected readonly float GridArc;
 	readonly NearestCellIndex _nearestCells;
 	readonly Random _rng = new(42);
+	readonly int _halfSteps;
+	protected FlowWorkspace Workspace { get; private set; }
 	protected CancellationToken Cancellation { get; }
 
 	protected abstract int SeedCount { get; }
 	protected abstract float MinSpeedMul { get; }
 	protected abstract float FilledSpeed { get; }
 	protected abstract float MinSeedSpeed { get; }
-	protected abstract float BaseWidthPx { get; }
-	protected abstract float WidthPerStrengthPx { get; }
-
-	protected abstract Color ColorAt(int cell, float strength);
-	protected virtual float WidthAt(int cell, float strength) => BaseWidthPx + WidthPerStrengthPx * strength;
+	// 着色只捕获所需的读数。工作区的借用期覆盖最后一次打包。
+	protected abstract Func<FlowPoint, FlowStyle> CaptureStyle();
 
 	protected FlowLineBuilder(Ball ball, CancellationToken cancellation)
 	{
@@ -48,15 +45,30 @@ internal abstract class FlowLineBuilder
 		cancellation.ThrowIfCancellationRequested();
 		CellDirs = ball.CellDirs;
 		Neighbors = ball.CellNeighbors;
-		Radius = ball.Radius;
-		GridArc = (float)(SpatialScale.Of(ball).NeighborCenterKm / SphericalFbmNoise.WorldRadiusKm);
-		_nearestCells = new NearestCellIndex(ball);
+		_radius = ball.Radius;
+		GridArc = (float)(SpatialScale.Of(ball).NeighborCenterKm / PlanetGeometry.PhysicalRadiusKm);
+		_nearestCells = ball.NearestCells;
+		// 与积分使用相同的浮点累加，避免向上取整在弧长边界多走或少走一步。
+		for (float arc = 0; arc < MaxHalfArcRad && _halfSteps < MaxTraceSteps; arc += GridArc * StepCells)
+			_halfSteps++;
 	}
 
-	internal abstract RibbonMeshData Build();
+	internal FlowMeshPlan TraceLines(FlowWorkspace workspace)
+	{
+		Cancellation.ThrowIfCancellationRequested();
+		Workspace = workspace;
+		workspace.PrepareField(CellDirs.Length);
+		Speed = workspace.Speed;
+		if (!PrepareField()) return null;
+		var lines = SelectLines(BuildLines());
+		return new FlowMeshPlan(lines, _radius, CaptureStyle());
+	}
+
+	protected abstract bool PrepareField();
+	protected virtual List<FlowLine> SelectLines(List<FlowLine> lines) => lines;
 
 	// 1. 方向场 / 速度场
-	protected void BuildField(Vector3[] raw, float[] strength)
+	protected void BuildField(IReadOnlyList<Vector3> raw, IReadOnlyList<float> strength)
 	{
 		int n = CellDirs.Length;
 
@@ -64,29 +76,34 @@ internal abstract class FlowLineBuilder
 		var source = raw;
 		for (int pass = 0; pass < 2; pass++)
 		{
-			var target = new Vector3[n];
-			for (int i = 0; i < n; i++)
+			var target = pass == 0 ? Workspace.FirstPass : Workspace.Directions;
+			const int blockSize = 2048;
+			Parallel.For(0, (n + blockSize - 1) / blockSize, BackgroundParallelism.Options(Cancellation), block =>
 			{
-				if ((i & 2047) == 0) Cancellation.ThrowIfCancellationRequested();
-				if (Land[i] || source[i].LengthSquared() < 1e-9f) continue;
-
-				var sum = source[i];
-				int weight = 1;
-				foreach (int nb in Neighbors[i])
+				int end = Math.Min(n, (block + 1) * blockSize);
+				for (int i = block * blockSize; i < end; i++)
 				{
-					if (source[nb].LengthSquared() < 1e-9f) continue;
-					sum += source[nb];
-					weight++;
+					target[i] = default;
+					if (IsLand(i) || source[i].LengthSquared() < 1e-9f) continue;
+
+					var sum = source[i];
+					int weight = 1;
+					foreach (int nb in Neighbors[i])
+					{
+						if (source[nb].LengthSquared() < 1e-9f) continue;
+						sum += source[nb];
+						weight++;
+					}
+					var mean = sum / weight;
+					mean -= CellDirs[i] * mean.Dot(CellDirs[i]);
+					if (mean.LengthSquared() > 0.0036f) target[i] = mean.Normalized();
 				}
-				var mean = sum / weight;
-				mean -= CellDirs[i] * mean.Dot(CellDirs[i]);
-				if (mean.LengthSquared() > 0.0036f) target[i] = mean.Normalized();
-			}
+			});
 			source = target;
 		}
-		SmoothDirs = source;
+		SmoothDirs = Workspace.Directions;
 
-		var coherent = new bool[n];
+		var coherent = Workspace.Marks;
 		for (int i = 0; i < n; i++) coherent[i] = SmoothDirs[i].LengthSquared() > 1e-9f;
 
 		// 涡心 / 弱场区没有源方向：从邻居逐轮扩散出方向，只用来把流线导出去，不给流速。
@@ -96,7 +113,7 @@ internal abstract class FlowLineBuilder
 			for (int i = 0; i < n; i++)
 			{
 				if ((i & 2047) == 0) Cancellation.ThrowIfCancellationRequested();
-				if (Land[i] || SmoothDirs[i].LengthSquared() > 1e-9f) continue;
+				if (IsLand(i) || SmoothDirs[i].LengthSquared() > 1e-9f) continue;
 
 				var sum = Vector3.Zero;
 				int count = 0;
@@ -117,10 +134,9 @@ internal abstract class FlowLineBuilder
 		float maxStrength = 1e-6f;
 		if (strength != null) foreach (float s in strength) if (s > maxStrength) maxStrength = s;
 
-		Speed = new float[n];
 		for (int i = 0; i < n; i++)
 		{
-			if (Land[i] || !coherent[i] || strength == null || strength[i] <= 1e-5f)
+			if (IsLand(i) || !coherent[i] || strength == null || strength[i] <= 1e-5f)
 			{
 				Speed[i] = FilledSpeed;
 				continue;
@@ -133,12 +149,16 @@ internal abstract class FlowLineBuilder
 	/// <summary>该点的方向 / 流速：最近格 + 1 环 cos⁴ 加权；相干性过低视为无场。</summary>
 	bool TrySample(Vector3 p, ref int cell, out Vector3 dir, out float speed)
 	{
+		cell = _nearestCells.Refine(p, cell, GridArc * 1.5f);
+		return TryBlend(p, cell, out dir, out speed);
+	}
+
+	bool TryBlend(Vector3 p, int cell, out Vector3 dir, out float speed)
+	{
 		dir = Vector3.Zero;
 		speed = 0f;
-		if (cell < 0) cell = _nearestCells.Nearest(p);
-		else cell = _nearestCells.Refine(p, cell, GridArc * 1.5f);
 
-		if (cell < 0 || Land[cell]) return false;
+		if (cell < 0 || IsLand(cell)) return false;
 
 		var sum = Vector3.Zero;
 		float weightSum = 0f;
@@ -169,7 +189,8 @@ internal abstract class FlowLineBuilder
 	List<int> BuildSeeds()
 	{
 		var seeds = new List<int>(SeedCount);
-		var used = new bool[CellDirs.Length];
+		var used = Workspace.Marks;
+		Array.Clear(used);
 		double golden = Math.PI * (3.0 - Math.Sqrt(5.0));
 
 		for (int k = 0; k < SeedCount && seeds.Count < SeedCount; k++)
@@ -218,19 +239,18 @@ internal abstract class FlowLineBuilder
 		return best;
 	}
 
-	protected bool IsSeedable(int cell) =>
-		!Land[cell] && SmoothDirs[cell].LengthSquared() > 1e-9f && Speed[cell] >= MinSeedSpeed;
+	bool IsLand(int cell) => Land != null && Land[cell];
 
-	protected List<FlowLine> BuildLines()
+	bool IsSeedable(int cell) =>
+		!IsLand(cell) && SmoothDirs[cell].LengthSquared() > 1e-9f && Speed[cell] >= MinSeedSpeed;
+
+	List<FlowLine> BuildLines()
 	{
 		var seeds = BuildSeeds();
 		var traced = new FlowLine[seeds.Count];
-		var options = new ParallelOptions
-		{
-			CancellationToken = Cancellation,
-			MaxDegreeOfParallelism = Math.Clamp(System.Environment.ProcessorCount - 1, 1, 4)
-		};
-		Parallel.For(0, seeds.Count, options, i => traced[i] = TraceSeed(seeds[i]));
+		Workspace.ReservePaths(Math.Min(SeedCount, CellDirs.Length));
+		Parallel.For(0, seeds.Count, BackgroundParallelism.Options(Cancellation),
+			i => traced[i] = TraceSeed(seeds[i], Workspace.Path(i, 2 * _halfSteps + 1)));
 
 		// 采样和动画相位都按种子原序消耗随机数，结果与线程完成顺序无关。
 		var lines = new List<FlowLine>(seeds.Count);
@@ -243,194 +263,61 @@ internal abstract class FlowLineBuilder
 		return lines;
 	}
 
-	FlowLine TraceSeed(int seed)
+	// 种子放在工作区中央。逆向往左写，正向往右写，两侧共用起点。
+	FlowLine TraceSeed(int seed, FlowPoint[] buffer)
 	{
 		int cell = seed;
 		var start = CellDirs[seed];
-		if (!TrySample(start, ref cell, out _, out _)) return null;
-		var downstream = Trace(start, seed, +1f);
-		var upstream = Trace(start, seed, -1f);
-		if (downstream.Count + upstream.Count < 6) return null;
-		var points = new List<TracedPoint>(upstream.Count + downstream.Count);
-		for (int i = upstream.Count - 1; i >= 1; i--) points.Add(upstream[i]);
-		points.AddRange(downstream);
-		return BuildLine(points);
+		if (!TrySample(start, ref cell, out var initialDirection, out _)) return null;
+		buffer[_halfSteps] = new FlowPoint(start, seed, Speed[seed]);
+		int last = Trace(buffer, initialDirection, 1);
+		int first = Trace(buffer, initialDirection, -1);
+		int count = last - first + 1;
+		if (count < 5) return null;
+
+		float arc = 0f;
+		for (int i = first + 1; i <= last; i++)
+			arc += (buffer[i].Position - buffer[i - 1].Position).Length();
+		if (arc < MinLineArcRad) return null;
+		return new FlowLine(buffer.AsMemory(first, count)) { ArcRadians = arc };
 	}
 
-	/// <summary>方向场积分（RK4，球面归一化）；<paramref name="directionSign"/> = −1 时逆流上行。</summary>
-	List<TracedPoint> Trace(Vector3 start, int startCell, float directionSign)
+	/// <summary>球面 RK4 积分，返回最后写入的位置。终点采样同时提供下一步的起始方向。</summary>
+	int Trace(FlowPoint[] buffer, Vector3 direction, int sign)
 	{
-		var points = new List<TracedPoint>(MaxTraceSteps) { new(start, startCell, Speed[startCell]) };
-		int cell = startCell;
+		int cursor = _halfSteps;
+		int cell = buffer[cursor].Cell;
+		var start = buffer[cursor].Position;
 		var p = start;
 		float arc = 0f;
 		float stepLength = GridArc * StepCells;
+		float halfStep = stepLength * 0.5f;
 
-		for (int step = 0; step < MaxTraceSteps && arc < MaxHalfArcRad; step++)
+		for (int step = 0; step < _halfSteps; step++)
 		{
-			if (!TrySample(p, ref cell, out var k1, out _)) break;
-			k1 *= directionSign;
-
-			if (!TrySample((p + k1 * (stepLength * 0.5f)).Normalized(), ref cell, out var k2, out _)) break;
-			k2 *= directionSign;
-
-			if (!TrySample((p + k2 * (stepLength * 0.5f)).Normalized(), ref cell, out var k3, out _)) break;
-			k3 *= directionSign;
-
+			var k1 = direction * sign;
+			if (!TrySample((p + k1 * halfStep).Normalized(), ref cell, out var k2, out _)) break;
+			k2 *= sign;
+			if (!TrySample((p + k2 * halfStep).Normalized(), ref cell, out var k3, out _)) break;
+			k3 *= sign;
 			if (!TrySample((p + k3 * stepLength).Normalized(), ref cell, out var k4, out _)) break;
-			k4 *= directionSign;
+			k4 *= sign;
 
 			var tangent = (k1 + 2f * k2 + 2f * k3 + k4) / 6f;
 			var next = (p + tangent * stepLength).Normalized();
-			if (!TrySample(next, ref cell, out _, out var speed)) break;
-
+			if (!TrySample(next, ref cell, out direction, out var speed)) break;
 			arc += stepLength;
-			points.Add(new TracedPoint(next, cell, speed));
+			cursor += sign;
+			buffer[cursor] = new FlowPoint(next, cell, speed);
 			p = next;
+			if (step >= 2 && arc > 0.05f && next.Dot(start) > 0.99995f) break;
 
-			// 近似闭合：回到起点且已拉开足够弧长 ⇒ 不再绕第二圈。
-			if (points.Count > 3 && arc > 0.05f && next.Dot(start) > 0.99995f) break;
+			// 与逐步重新寻格保持一致。仅当再次细化落入另一格时重算邻域混合。
+			int refined = _nearestCells.Refine(p, cell, GridArc * 1.5f);
+			if (refined == cell) continue;
+			cell = refined;
+			if (!TryBlend(p, cell, out direction, out _)) break;
 		}
-		return points;
-	}
-
-	FlowLine BuildLine(List<TracedPoint> src)
-	{
-		int n = src.Count;
-		if (n < 4) return null;
-
-		var pts = new Vector3[n];
-		var cells = new int[n];
-		var travel = new float[n];
-		var colors = new Color[n];
-		var widths = new float[n];
-		var fade = new float[n];
-
-		float arc = 0f;
-		float u = 0f;
-		pts[0] = src[0].P;
-		cells[0] = src[0].Cell;
-
-		for (int i = 1; i < n; i++)
-		{
-			pts[i] = src[i].P;
-			cells[i] = src[i].Cell;
-			float step = (pts[i] - pts[i - 1]).Length();
-			arc += step;
-			u += step / Mathf.Max(src[i - 1].Speed, 0.05f);
-			travel[i] = u;
-		}
-		if (arc < MinLineArcRad) return null;
-
-		for (int i = 0; i < n; i++)
-		{
-			float strength = Mathf.Clamp((src[i].Speed - MinSpeedMul) / (1f - MinSpeedMul), 0f, 1f);
-			colors[i] = ColorAt(cells[i], strength);
-			widths[i] = WidthAt(cells[i], strength);
-			fade[i] = MathOps.EndTaper(i / (n - 1f), EndTaperWidth);
-		}
-
-		return new FlowLine
-		{
-			Pts = pts,
-			Cells = cells,
-			U = travel,
-			Colors = colors,
-			Widths = widths,
-			Fade = fade,
-		};
-	}
-
-	// 4. 静态 ribbon 网格
-	protected RibbonMeshData BuildMesh(List<FlowLine> lines)
-	{
-		int pointCount = 0;
-		int indexCount = 0;
-		foreach (var line in lines)
-		{
-			pointCount += line.Pts.Length;
-			indexCount += (line.Pts.Length - 1) * 6;
-		}
-
-		Cancellation.ThrowIfCancellationRequested();
-		var verts = new Vector3[pointCount * 2];
-		var normals = new Vector3[pointCount * 2];
-		var uvs = new Vector2[pointCount * 2];
-		var uv2s = new Vector2[pointCount * 2];
-		var colors = new Color[pointCount * 2];
-		var indices = new int[indexCount];
-
-		int v = 0, idx = 0;
-		foreach (var line in lines)
-		{
-			Cancellation.ThrowIfCancellationRequested();
-			int n = line.Pts.Length;
-			int baseVertex = v;
-
-			for (int i = 0; i < n; i++)
-			{
-				var position = line.Pts[i] * Radius;
-				var side = SideAt(line.Pts, i);
-				var color = new Color(line.Colors[i].R, line.Colors[i].G, line.Colors[i].B, line.Fade[i]);
-				var uv2 = new Vector2(line.Widths[i], line.Phase);
-
-				verts[v] = position;
-				normals[v] = side;
-				uvs[v] = new Vector2(line.U[i], -1f);
-				uv2s[v] = uv2;
-				colors[v] = color;
-				v++;
-
-				verts[v] = position;
-				normals[v] = side;
-				uvs[v] = new Vector2(line.U[i], 1f);
-				uv2s[v] = uv2;
-				colors[v] = color;
-				v++;
-			}
-
-			idx = SphericalRibbon.AppendQuadStrip(indices, idx, baseVertex, n);
-		}
-
-		return new RibbonMeshData(verts, normals, uvs, uv2s, colors, indices);
-	}
-
-	/// <summary>采样点 i 处的球面横向单位向量（ribbon 加宽方向）。</summary>
-	static Vector3 SideAt(Vector3[] pts, int i)
-	{
-		var side = SphericalRibbon.SideAt(pts, i, out bool degenerate);
-		if (!degenerate) return side;
-
-		var p = pts[i];
-		var axis = Mathf.Abs(p.Y) < 0.9f ? Vector3.Up : Vector3.Right;
-		var fallback = p.Cross(axis);
-		return fallback.LengthSquared() > 1e-12f ? fallback.Normalized() : Vector3.Zero;
-	}
-
-	// 6. 数据结构
-	protected readonly struct TracedPoint
-	{
-		public readonly Vector3 P;
-		public readonly int Cell;
-		public readonly float Speed;
-
-		public TracedPoint(Vector3 p, int cell, float speed)
-		{
-			P = p;
-			Cell = cell;
-			Speed = speed;
-		}
-	}
-
-	/// <summary>一条流线。Cells 供"合并同路线"几何去重使用（不画的图层也照填，代价是一次 int[]）。</summary>
-	protected sealed class FlowLine
-	{
-		public Vector3[] Pts;
-		public int[] Cells;
-		public float[] U;
-		public Color[] Colors;
-		public float[] Widths;
-		public float[] Fade;
-		public float Phase;
+		return cursor;
 	}
 }

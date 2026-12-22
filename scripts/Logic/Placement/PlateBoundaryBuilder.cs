@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using World.Data;
 using World.H3Grid;
+using World.Utils;
 
 namespace World.Logic;
 
@@ -21,7 +22,7 @@ public static class PlateBoundaryBuilder
 		return Build(ball.CellNeighbors, plateOfCell, plates.Length);
 	}
 
-	internal static PlateBoundarySet Build(IReadOnlyList<int[]> neighbors, int[] plateOfCell, int p,
+	internal static PlateBoundarySet Build(ReadOnlyColumn<ReadOnlyRow<int>> neighbors, int[] plateOfCell, int p,
 		bool sortedNeighbors = false)
 	{
 		int n = neighbors.Count;

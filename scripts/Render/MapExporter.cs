@@ -37,7 +37,6 @@ public static class MapExporter
 		var ball = facts.Ball;
 		int n = ball.CellIds.Length;
 
-		mode.BeginBake();
 		var colors = new Color[n];
 		for (int i = 0; i < n; i++) colors[i] = mode.CellColorAt(i);
 

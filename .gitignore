@@ -5,8 +5,7 @@
 # 用户数据（2026-08-25 地图≠存档分层：游戏目录旁 userdata/——maps 素材池 + saves 存档，绝不入库）
 userdata/
 
-# 世界参数·用户档（2026-10-11 参数迁入 res/params/：默认档 world_params.json 是正库、**入库**；
-# 用户档由 UI / 参数管理器随时改写 ⇒ 属运行产物，不入库。删掉它 = 恢复出厂）
+# 旧版参数文件可能包含本地修改，继续忽略。
 res/params/world_params.user.json
 
 # 数据编辑器自动备份（data/techs.csv.bak 等——每次保存前的快照，不入库）
@@ -29,6 +28,11 @@ obj/
 
 # 运行日志（按分类落 logs/ 各子目录；不入库）
 /logs/
+/debug.log
+
+# Python 脚本生成的字节码缓存
+__pycache__/
+*.pyc
 
 # Godot 运行期 user:// 重定向目录（APPDATA→runs/appdata；运行产物不入库）
 # 测试用 v5 存档也属运行资源，不入库

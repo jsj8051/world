@@ -42,9 +42,6 @@ internal static class CivilizationMapViewerContent
 		MapSelectionContent content = CellInfoCardController.DescribeSelection(picked, mode);
 		if (content == null || picked is not PickedCell cell) return content;
 		if (!villages.TryGetPopulation(cell.CellId, out int population)) return content;
-		string villageLine = $"村庄人口 {population:N0}";
-		return new MapSelectionContent(content.CellId, content.Summary,
-			$"{content.Details}\n{villageLine}", content.ExpansionCaption,
-			$"{content.ExpandedDetails}\n{villageLine}");
+		return content with { Summary = $"{content.Summary}\n村庄人口    {population:N0}" };
 	}
 }

@@ -1,15 +1,9 @@
 namespace World.Data;
 
 /// <summary>
-/// ① 地形阶段配置：可变参数实例，参数管理器持有唯一一份；属性初值 = 出厂档，须与正库
-/// <c>res/params/world_params.json</c> 同值。
-/// 高度 = 陆面（基线 + 三档变化场 + 自由板偏置 + 构造项，再经分形细化与虚拟侵蚀）或海底；
-/// 陆壳的格铺陆面、洋壳的格铺海底 ⇒ 海面切过陆面，海岸线就是高度场的结果。
-/// 最终海拔 = 生成基准 × <see cref="VerticalScale"/>（水平几何不随之改变）。
-/// 本表以 <c>M</c> 结尾的高度一律是生成基准米（写入 HeightM 前乘 VerticalScale），
-/// 以 <c>Km</c> 结尾的是物理 km；两者不同量纲，勿混用。
-/// 噪声基波长与层数、分位阈值、域扭曲层数、大陆架宽度系数、山带截断范围
-/// 等纹理尺度 / 数值手段的实现常量不进本表。
+/// 地形默认参数与 res/params/world_params.json 同步。
+/// 陆面、洋底和构造起伏按生成基准米合成，再乘 VerticalScale。
+/// 海平面和河谷下切深度使用最终米，水平距离使用千米。
 /// </summary>
 public sealed class TerrainSpec
 {
@@ -19,9 +13,7 @@ public sealed class TerrainSpec
 	/// 水文 <c>elev ≤ SeaLevelM</c> 即海）。洋壳格铺的是海底，不由本值定深。出厂值 0。</summary>
 	public float SeaLevelM { get; set; } = 0f;
 
-	/// <summary>垂直倍率：生成基准高度写入 <c>HeightM</c> 前统一乘它。
-	/// 出厂 20：把低平台基准抬到地球尺度（峰顶约 10 km、海沟约 −11 km）；
-	/// 只放大垂直方向，水平波长与海岸线不变。</summary>
+	/// <summary>基底和构造高度的垂直倍率。出厂值 20。</summary>
 	public float VerticalScale { get; set; } = 20f;
 
 	// 陆面幅度
@@ -32,7 +24,7 @@ public sealed class TerrainSpec
 	public float LandBaseM { get; set; } = 9.6f;
 
 	/// <summary>群岛档把陆面基线再压多少米（只在 <see cref="World.Data.ContinentLayout.Archipelago"/>
-	/// 时由 ⓪ 折算、① 应用；0 = 不压）：压下去后陆壳大半落到海面以下 ⇒ 大片浅海 + 成串岛屿。
+	/// 时由地形合成阶段应用，0 表示不压低）。压低后陆壳大半落到海面以下，形成大片浅海与成串岛屿。
 	/// 出厂值 38：基线 9.6 − 38 = −28.4，按合成 σ ≈ 14.9 m ⇒ 约 3% 陆壳露出水面（按 4 seed 的陆地占比定）。</summary>
 	public float ArchipelagoBaseDropM { get; set; } = 38f;
 
@@ -253,45 +245,16 @@ public sealed class TerrainSpec
 	/// ⇒ 谷底变平、山麓出现冲积扇。0 = 只切不填。出厂值 0.25。</summary>
 	public float ErosionDeposition { get; set; } = 0.25f;
 
-	/// <summary>平原浅下切（米；0 = 关断）：在离海 ≥2 格、离海面 ≥3 m 的陆地上，按汇水量切出浅槽，
-	/// 让水系在平原上留下河谷。值过大（&gt;15 m）会切碎平原、海岸后退。出厂值 5。</summary>
+	/// <summary>河谷下切深度（米），按上游集水面积调节。设为 0 时保留原地表。</summary>
 	public float PlainsIncisionM { get; set; } = 5f;
-
-	// 陆地分布重映射（海面以上，保号单调）
-
-	/// <summary>hypsometric gamma：对陆地相对高度做 <c>x^本值</c>（x = 相对海面的高度 / 陆地 p99.5）。
-	/// 1 = 不改；&gt;1 ⇒ 低地更平、山地相对更高。只作用于海面以上，海岸线不动。出厂值 1.20。</summary>
-	public float HypsometricGamma { get; set; } = 1.2f;
-
-	/// <summary>hypsometric 曲线尾部压缩系数（x &gt; 1 时 <c>y = 1 + (x−1)·本值</c>；1 = 不压）。
-	/// 越小峰顶越平；有效范围 0–1。出厂值 0.40。</summary>
-	public float HypsometricTailCompress { get; set; } = 0.40f;
 
 	// 海底：深度范围
 
 	/// <summary>最浅的海（米，生成基准；最终再乘 <see cref="VerticalScale"/>）：任何海底都不会比它更浅。出厂值 −1.1。</summary>
 	public float OceanShallowestM { get; set; } = -1.1f;
 
-	/// <summary>最深的海（米，生成基准下界；最终再乘 <see cref="VerticalScale"/>）：海沟的最终下限。出厂值 −558。</summary>
+	/// <summary>最深的海（米，生成基准下界；最终再乘 <see cref="VerticalScale"/>）：出厂值 −558。</summary>
 	public float OceanDeepestM { get; set; } = -558f;
-
-	// 海底：洋中脊与洋壳年龄
-
-	/// <summary>洋中脊脊顶深度（米）。出厂值 −143.5。</summary>
-	public float RidgeCrestDepthM { get; set; } = -143.5f;
-
-	/// <summary>洋壳"年龄满值"处比脊顶再深的米数：深度 ∝ √年龄，
-	/// 故最老洋底 = <see cref="RidgeCrestDepthM"/> − 本值（出厂 −287）。出厂值 143.5。</summary>
-	public float RidgeAgeDepthM { get; set; } = 143.5f;
-
-	/// <summary>洋壳"年龄满值"对应的离洋中脊距离（km）：超过它就按最老洋底算。出厂值 3,105。</summary>
-	public float RidgeAgeSpanKm { get; set; } = 3105f;
-
-	/// <summary>脊顶额外隆起（米，× 该处张裂强度）。出厂值 26.6。</summary>
-	public float RidgeCrestRiseM { get; set; } = 26.6f;
-
-	/// <summary>脊顶隆起的带宽（km，高斯）。出厂值 564。</summary>
-	public float RidgeBandKm { get; set; } = 564f;
 
 	// 海底：深海丘陵
 
@@ -324,53 +287,8 @@ public sealed class TerrainSpec
 	/// <summary>「离岸近 ⇒ 大陆架放宽」的判定距离（km）——离岸小于它就取宽档。出厂值 659。</summary>
 	public float MarginWidenKm { get; set; } = 659f;
 
-	/// <summary>汇聚（主动边缘）调制大陆架宽度的带宽（km，高斯）——此处大陆架被压窄。出厂值 922。</summary>
-	public float ActiveMarginBandKm { get; set; } = 922f;
-
-	// 海底：岛弧（汇聚上盘的洋壳）
-
-	/// <summary>岛弧海底脊顶深度（米）。出厂值 −85。</summary>
-	public float ArcCrestDepthM { get; set; } = -85f;
-
-	/// <summary>岛弧隆起量（米，从脊顶往下算）。出厂值 117。</summary>
-	public float ArcRiseM { get; set; } = 117f;
-
-	/// <summary>岛弧带相对边界的内移距离（km）——岛弧不贴在海沟上。出厂值 376。</summary>
-	public float ArcOffsetKm { get; set; } = 376f;
-
-	/// <summary>岛弧带宽（km，高斯）。出厂值 320。</summary>
-	public float ArcBandKm { get; set; } = 320f;
-
-	/// <summary>岛弧成岛峰值（米）——沿带噪声 bead 峰处叠这一高度，抬过海面即成串岛。
-	/// 须 &gt; −<see cref="ArcCrestDepthM"/> 才会露出水面（出厂 128 ⇒ 基准峰顶 +43 m，乘 <see cref="VerticalScale"/> 后约 +860 m）。出厂值 128。</summary>
-	public float ArcIslandPeakM { get; set; } = 128f;
-
-	// 海底：海沟（汇聚下盘的洋壳）
-
-	/// <summary>海沟基础深度（米，在平滑后的海底上再挖下去）。出厂值 170。</summary>
-	public float TrenchDepthM { get; set; } = 170f;
-
-	/// <summary>海沟随汇聚强度额外加深（米）。出厂值 175。</summary>
-	public float TrenchConvDepthM { get; set; } = 175f;
-
-	/// <summary>海沟带宽（km，高斯）。出厂值 320。</summary>
-	public float TrenchBandKm { get; set; } = 320f;
-
-	/// <summary>离岸小于此距离（km）不挖海沟（太浅的近岸挖了不成样子）。出厂值 132。</summary>
-	public float TrenchMinCoastKm { get; set; } = 132f;
-
-	/// <summary>离岸大于此距离（km）海沟达满深。出厂值 414。</summary>
-	public float TrenchFullCoastKm { get; set; } = 414f;
-
-	// 海底：平滑
-
-	/// <summary>海底深度的平滑遍数（削掉距离场的折线痕迹；遍数越多折痕越淡，但大陆架/海沟也越糊）。
-	/// 出厂值 6。</summary>
+	/// <summary>平滑洋底与大陆架的过渡。出厂值 6。</summary>
 	public int OceanSmoothPasses { get; set; } = 6;
 
-	/// <summary>海沟的平滑遍数（先平滑再挖，故海沟保持窄而深）。出厂值 1。</summary>
-	public int TrenchSmoothPasses { get; set; } = 1;
-
-	/// <summary>复制全部公开可写属性到 <paramref name="target"/>（不动实例身份）。</summary>
-	public void CopyTo(TerrainSpec target) => SpecCopy.CopyProperties(this, target);
+	internal TerrainSpec Copy() => (TerrainSpec)MemberwiseClone();
 }

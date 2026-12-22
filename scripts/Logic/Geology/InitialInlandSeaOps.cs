@@ -13,7 +13,7 @@ internal static class InitialInlandSeaOps
 
 	internal static void Fill(Ball ball, float[] heights, IReadOnlyList<CrustType> crust, float seaLevelM)
 	{
-		var (componentOf, count) = LandMaskOps.Components(ball, cell => heights[cell] <= seaLevelM);
+		var (componentOf, count) = GridConnectivity.Components(ball, cell => heights[cell] <= seaLevelM);
 		if (count == 0) return;
 
 		var oceanicCells = new int[count];

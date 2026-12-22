@@ -2,6 +2,8 @@ using System;
 using Godot;                 // 仅 Vector3 结构体（纯值类型）；测试宿主可用
 using World.Utils.H3;
 
+using World.Utils;
+
 namespace World.H3Grid;
 
 /// <summary>
@@ -11,13 +13,13 @@ namespace World.H3Grid;
 public sealed class BallGeoIndex
 {
 	/// <summary>逐格纬度（弧度）。</summary>
-	public float[] LatRad { get; }
+	public ReadOnlyColumn<float> LatRad { get; }
 	/// <summary>逐格经度（弧度）。</summary>
-	public float[] LngRad { get; }
+	public ReadOnlyColumn<float> LngRad { get; }
 	/// <summary>逐格纬度（度；= LatRad × 180/π，勿与弧度混用）。</summary>
-	public float[] LatDeg { get; }
+	public ReadOnlyColumn<float> LatDeg { get; }
 	/// <summary>逐格经度（度；= LngRad × 180/π，勿与弧度混用）。</summary>
-	public float[] LngDeg { get; }
+	public ReadOnlyColumn<float> LngDeg { get; }
 	/// <summary>格数（= <c>ball.CellIds.Length</c>）。</summary>
 	public int Count { get; }
 
@@ -27,25 +29,26 @@ public sealed class BallGeoIndex
 		if (ball == null) throw new ArgumentNullException(nameof(ball));
 		var dirs = ball.CellDirs;
 		Count = dirs.Length;
-		LatRad = new float[Count];
-		LngRad = new float[Count];
-		LatDeg = new float[Count];
-		LngDeg = new float[Count];
+		var latRad = new float[Count];
+		var lngRad = new float[Count];
+		var latDeg = new float[Count];
+		var lngDeg = new float[Count];
 		const float radToDeg = 180f / MathF.PI;
 		for (int i = 0; i < Count; i++)
 		{
 			// H3 官方球面约定（CoordUtil.LatLngToSphere 的逆）：Y = sin(lat)，atan2(Z, X) = lng。
 			float lat = MathF.Asin(Math.Clamp(dirs[i].Y, -1f, 1f));
 			float lng = MathF.Atan2(dirs[i].Z, dirs[i].X);
-			LatRad[i] = lat;
-			LngRad[i] = lng;
-			LatDeg[i] = lat * radToDeg;
-			LngDeg[i] = lng * radToDeg;
+			latRad[i] = lat;
+			lngRad[i] = lng;
+			latDeg[i] = lat * radToDeg;
+			lngDeg[i] = lng * radToDeg;
 		}
+		LatRad = ReadOnlyColumn.Own(latRad);
+		LngRad = ReadOnlyColumn.Own(lngRad);
+		LatDeg = ReadOnlyColumn.Own(latDeg);
+		LngDeg = ReadOnlyColumn.Own(lngDeg);
 	}
-
-	/// <summary>格下标 i 的 |纬度|（度）。</summary>
-	public float LatAbsDeg(int i) => MathF.Abs(LatDeg[i]);
 
 	/// <summary>球面单位方向 → 本 res 格下标（拾取/任意点查询的格粒度换算）。</summary>
 	public static int CellAt(Ball ball, Vector3 unitDir)

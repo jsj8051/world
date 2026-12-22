@@ -9,7 +9,6 @@ internal sealed class ConfigSuite : ITestSuite
 
 	public IReadOnlyList<TestCase> Cases() => new[]
 	{
-		new TestCase("旧海盆设置兼容读取并只保存静态参数", GenerationConfigLogicTests.LegacyOceanSettingsPreserveBaseHeight),
 		new TestCase("Generation config defaults", GenerationConfigStructureTests.DefaultsAndEnumSelectionsAreValid),
 		new TestCase("Generation config plate bounds", GenerationConfigStructureTests.PlateCountEnforcesApprovedBounds),
 		new TestCase("Generation config unknown enums", GenerationConfigStructureTests.UnknownEnumValuesAreRejected),
@@ -17,14 +16,15 @@ internal sealed class ConfigSuite : ITestSuite
 		new TestCase("Generation catalog uniqueness", GenerationConfigStructureTests.CatalogEnforcesVersionAndUniqueProfiles),
 		new TestCase("Generation JSON structure", GenerationConfigStructureTests.JsonRequiresCompleteKnownFields),
 		new TestCase("Generation structure boundaries", GenerationConfigStructureTests.AdditionalStructureBoundariesAreEnforced),
-		new TestCase("通用配置状态委托领域策略", GenerationConfigLogicTests.ConfigurationDraftUsesDomainStrategy),
+		new TestCase("配置草稿采用领域默认值和校验规则", GenerationConfigLogicTests.DraftUsesConfigDefaultsAndValidation),
 		new TestCase("Config defaults applied and dirty gate", GenerationConfigLogicTests.DefaultsStartAppliedAndEditsRequireExplicitApply),
 		new TestCase("Config named profile lifecycle", GenerationConfigLogicTests.ProfileNamingSelectionAndDeletionRemainSeparateFromApply),
 		new TestCase("Config failed storage rollback", GenerationConfigLogicTests.StoreFailuresDoNotPartiallyCommitSession),
 		new TestCase("Config damaged catalog protection", GenerationConfigLogicTests.InvalidCatalogIsProtectedButTemporaryGenerationWorks),
 		new TestCase("Config copy isolation", GenerationConfigLogicTests.SessionClonesAllInboundAndOutboundData),
 		new TestCase("Config parameter mapping", GenerationConfigLogicTests.MapperCopiesDefaultsAndMapsEveryPreset),
-		new TestCase("Retired wind switch remains readable", ProductionWindCheck.ReadsRetiredTrialProfile),
+		new TestCase("默认世界参数的读取与校验", GenerationConfigLogicTests.PresetsAllowCommentsAndRejectInvalidSections),
+		new TestCase("命名配置兼容与跨类型保护", GenerationConfigLogicTests.ExistingProfilesRemainIndependent),
 		new TestCase("Config atomic file persistence", GenerationConfigLogicTests.FileStoreRoundTripsAndFailedReplacePreservesOriginal),
 		new TestCase("Export rejects null dependencies", TerrainMapExportTests.RejectsNullDependencies),
 		new TestCase("Export rejects invalid dimensions", TerrainMapExportTests.RejectsInvalidDimensions),

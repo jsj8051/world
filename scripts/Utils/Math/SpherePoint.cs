@@ -46,4 +46,11 @@ public readonly struct SpherePoint
 	/// <summary>切平面内、从南向起算方位 <paramref name="azimuthFromSouth"/> 的单位方向。</summary>
 	public Vector3 Direction(float azimuthFromSouth) =>
 		MathF.Cos(azimuthFromSouth) * South + MathF.Sin(azimuthFromSouth) * East;
+
+	/// <summary>非零切向量相对正北的顺时针方位角，范围 [0, 360)。</summary>
+	public double HeadingDegrees(Vector3 tangent)
+	{
+		double angle = Math.Atan2(tangent.Dot(East), -tangent.Dot(South)) * (180 / Math.PI);
+		return (angle + 360) % 360;
+	}
 }

@@ -29,8 +29,7 @@ public partial class MapImportCheck : Node
 			WorldFacts facts = source.Facts;
 			GD.Print($"[MAP-CHECK] cells={facts.Ball.CellIds.Length} res={facts.Ball.Res} " +
 				$"rivers={facts.RiverTopology.RiverCellCount} lakes={facts.Lakes.LakeCount} " +
-				$"timeMa={facts.SourceTimeMa?.ToString("F3") ?? "static"} " +
-				$"surface={(facts.Surface.Projected != null)} ms={Time.GetTicksMsec() - started}");
+				$"environments={facts.EnvironmentByCell.Count} ms={Time.GetTicksMsec() - started}");
 			GetTree().Quit(0);
 		}
 		catch (Exception e)

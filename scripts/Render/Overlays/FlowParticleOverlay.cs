@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Threading;
 using Godot;
 using World.Logic;
@@ -8,92 +7,218 @@ using World.Utils;
 namespace World.Render;
 
 /// <summary>风和洋流共用的场景端。只负责调度、上传、按地图缓存网格和更新着色器。</summary>
-internal abstract partial class FlowParticleOverlay : MeshInstance3D, IPreparedMapLayer
+internal abstract partial class FlowParticleOverlay : MultiMeshInstance3D, IMapZoomBlendLayer, IMapLayerOpacity, IMapLayerOrder, IPreparedMapLayer
 {
 	protected const float TailScaleReference = 0.7f;     // 近景尾长压缩参考缩放
 	protected const float TailScaleMax = 30f;
-	protected const float DepthBias = 6.0e-5f;           // NDC 深度偏移：比河流的 1e-4 小，让河线压在最上层
-	protected const int CometLutWidth = 512;
-	protected const int CometLutVariants = 4;
-	protected const string ShaderPath = "res://shaders/flow_particles.gdshader";
 
 	ShaderMaterial _material;
+	FlowLayerRule _rule;
+	MapZoomBlend _zoom = MapZoomBlend.At(MapZoomLevel.Medium);
+	public abstract MapOverlay Overlay { get; }
+	public void SetContext(WorldFacts facts, MapMode mode, bool enabled)
+	{
+		_rule = mode.Layers.RuleFor(Overlay) as FlowLayerRule;
+		SetFlow(facts, mode, enabled);
+	}
+
+	protected abstract void SetFlow(WorldFacts facts, MapMode mode, bool enabled);
+
+	public void SetZoomBlend(MapZoomBlend blend)
+	{
+		_zoom = blend;
+		_material?.SetShaderParameter("u_density", _rule?.Density.Sample(blend) ?? 1f);
+		_material?.SetShaderParameter("u_min_arc", _rule?.MinimumArcRadians.Sample(blend) ?? 0f);
+	}
+
+	int _drawOrder;
+	float _opacity = 1f;
+	public void SetOpacity(float opacity)
+	{
+		_opacity = opacity;
+		_material?.SetShaderParameter("u_layer_opacity", opacity);
+	}
+	public void SetDrawOrder(int order)
+	{
+		_drawOrder = order;
+		if (_material != null) _material.RenderPriority = order;
+	}
+
 	Vector2 _lastViewport;
 	float _lastTailScale = -1f;
 	float _flowTime;
 	float _rateScale = 1f;
 	float _radius;
-	readonly LatestTask<RibbonMeshData> _work = new();
-	readonly Dictionary<(int, int), ArrayMesh> _cache = new();
-	readonly Queue<(int, int)> _cacheOrder = new();
+	readonly LatestTask<FlowMeshPlan> _work = new();
+	readonly LatestTask<ShaderMaterial> _materialLoad = new(static material => material?.Dispose());
+	readonly ResourceCache<(int Month, int Kind), FlowMeshResources> _cache;
+	readonly FlowWorkspaceCache _workspaces;
+	FlowWorkspace _workspace;
+	FlowMeshUpload _upload;
+	FlowMeshResources _active;
+	long _payloadBytes;
 	WorldFacts _facts;
-	(int, int) _key;
-	const int CacheLimit = 6;
+	(int Month, int Kind) _key;
 
-	protected abstract float CycleU { get; }
-	protected abstract float CometRate { get; }
-	protected abstract string LogTag { get; }
-
-	/// <summary>LUT 每行的占空比 = 基值 + 行号 × 步进（各层头尾比例不同）。</summary>
-	protected abstract float LutDutyBase { get; }
-	protected abstract float LutDutyStep { get; }
-	protected abstract float LutPowerBase { get; }
-	protected abstract float LutPowerStep { get; }
-	protected abstract float LutTailAmplitude { get; }
-
-	protected virtual void ConfigureMaterial(ShaderMaterial material) { }
-
-	protected void HideFlow()
+	protected FlowParticleOverlay(FlowWorkspaceCache workspaces, int cacheSlots, int cacheMiB)
 	{
-		_work.Cancel();
-		Visible = false;
+		_workspaces = workspaces;
+		_cache = new(cacheSlots, cacheMiB * 1024L * 1024L);
 	}
 
-	protected void RequestFlow(WorldFacts facts, (int, int) key, Func<CancellationToken, RibbonMeshData> build)
+	protected abstract string MaterialPath { get; }
+
+	protected void HideFlow(WorldFacts facts)
 	{
+		CancelUpload();
+		Visible = false;
+		if (_active != null)
+		{
+			Multimesh = null;
+			_material.SetShaderParameter("u_flow_points", default);
+			_cache.Store(_key, _active, _payloadBytes);
+			_active = null;
+		}
 		if (!ReferenceEquals(facts, _facts))
 		{
 			_cache.Clear();
-			_cacheOrder.Clear();
+			_workspaces.Clear();
 			_facts = facts;
 		}
-		else if (_work.Pending && _key == key) return;
-		HideFlow();
+	}
+
+	protected void RequestFlow(WorldFacts facts, (int Month, int Kind) key, Func<CancellationToken, FlowLineBuilder> createBuilder)
+	{
+		if (ReferenceEquals(facts, _facts) && _key == key && (_active != null || _work.Pending || _upload != null)) return;
+		HideFlow(facts);
 		_key = key;
 		_radius = facts.Ball.Radius;
 		CastShadow = ShadowCastingSetting.Off;
-		if (_cache.TryGetValue(key, out var cached)) ShowMesh(cached);
-		else _work.Start(build);
+		if (_cache.TryTake(key, out var cached, out _payloadBytes))
+		{
+			ShowMesh(cached);
+			return;
+		}
+		if (_material == null)
+		{
+			string path = MaterialPath;
+			_materialLoad.Start(token => LoadMaterial(path, token));
+		}
+		var workspace = _workspaces.Take();
+		_workspace = workspace;
+		_work.Start(token => workspace.Build(createBuilder(token)));
 	}
 
-	public bool FinishPreparation()
+	static ShaderMaterial LoadMaterial(string path, CancellationToken token)
 	{
-		if (!_work.Pending) return true;
-		if (!_work.TryTake(out var data)) return false;
-		if (data == null || data.Positions.Length == 0) return true;
-		var mesh = new ArrayMesh();
-		data.UploadTo(mesh);
-		if (_cache.Count >= CacheLimit) _cache.Remove(_cacheOrder.Dequeue());
-		_cache.Add(_key, mesh);
-		_cacheOrder.Enqueue(_key);
-		ShowMesh(mesh);
-		return true;
+		FlowMeshUpload.PrepareBindings();
+		token.ThrowIfCancellationRequested();
+		// 每个图层独占材质。仅共享只读的着色器，避免多个查看器相互覆盖动画时间和采样页。
+		return ResourceLoader.Load<ShaderMaterial>(path, cacheMode: ResourceLoader.CacheMode.Ignore);
 	}
 
-	void ShowMesh(ArrayMesh mesh)
+	bool IPreparedMapLayer.FinishPreparation(TimeBudget budget)
 	{
-		if (!EnsureMaterial()) return;
-		Mesh = mesh;
+		try
+		{
+			if (_work.Pending) return PrepareUpload(budget);
+			if (_upload == null) return true;
+			if (!_upload.TryFinish(budget, out var mesh)) return false;
+			FinishUpload();
+			ShowMesh(mesh);
+			return true;
+		}
+		catch
+		{
+			CancelUpload();
+			throw;
+		}
+	}
+
+	bool PrepareUpload(TimeBudget budget)
+	{
+		if (budget.Expired) return false;
+		if (_material == null)
+		{
+			if (!_materialLoad.TryTake(out var material)) return false;
+			if (material?.Shader == null)
+			{
+				material?.Dispose();
+				throw new InvalidOperationException($"流场材质不可用 {MaterialPath}");
+			}
+			_material = material;
+			return false;
+		}
+		if (!_work.TryTake(out var plan)) return false;
+		if (plan == null || plan.Count == 0)
+		{
+			FinishUpload();
+			return true;
+		}
+		_payloadBytes = plan.PayloadBytes;
+		_cache.MakeRoom(_payloadBytes);
+		_upload = new FlowMeshUpload(plan, _workspace);
+		return false;
+	}
+
+	void ShowMesh(FlowMeshResources mesh)
+	{
+		_active = mesh;
+		using Variant samples = mesh.Samples.Texture;
+		_material.SetShaderParameter("u_flow_points", samples);
+		SetZoomBlend(_zoom);
+		_material.SetShaderParameter("u_layer_opacity", _opacity);
+		_material.RenderPriority = _drawOrder;
 		MaterialOverride = _material;
+		Multimesh = mesh.Lines;
 		Visible = true;
 	}
 
-	public void StopPreparing() => _work.Cancel();
-	public override void _ExitTree() => StopPreparing();
+	void IPreparedMapLayer.CancelPreparation() => CancelUpload();
+
+	void CancelUpload()
+	{
+		_materialLoad.Cancel();
+		_work.Cancel();
+		FinishUpload();
+	}
+
+	void FinishUpload()
+	{
+		_upload?.Dispose();
+		_upload = null;
+		if (_workspace == null) return;
+		_workspaces.Return(_workspace);
+		_workspace = null;
+	}
+
+	public void ReleaseResources()
+	{
+		CancelUpload();
+		if (_active != null)
+		{
+			Multimesh = null;
+			_material.SetShaderParameter("u_flow_points", default);
+			_active.Dispose();
+			_active = null;
+		}
+		_cache.Dispose();
+		_workspaces.Clear();
+		_facts = null;
+		if (_material != null)
+		{
+			MaterialOverride = null;
+			_material.Dispose();
+			_material = null;
+		}
+		_lastViewport = default;
+		_lastTailScale = -1f;
+	}
+	public override void _ExitTree() => ReleaseResources();
 
 	public void UpdateCamera(Camera3D camera)
 	{
-		if (_material == null || camera == null || _radius <= 0f) return;
+		if (_active == null || _material == null || camera == null || _radius <= 0f) return;
 
 		var viewport = camera.GetViewport();
 		if (viewport != null)
@@ -114,7 +239,7 @@ internal abstract partial class FlowParticleOverlay : MeshInstance3D, IPreparedM
 			_material.SetShaderParameter("u_tail_scale", tailScale);
 		}
 		// 屏幕速度 = 世界速度 × px/rad × rateScale；px/rad ∝ 1/(zoom−1)，所以 rateScale 同步反比
-		// 才能让贴近地表的彗星不飞成一片。时间在 _Process 里积分，rateScale 变化不跳相位。
+		// 才能让贴近地表的箭头不飞成一片。时间在 _Process 里积分，rateScale 变化不跳相位。
 		_rateScale = Mathf.Clamp((zoom - 1f) / 0.7f, 0.03f, 1f);
 	}
 
@@ -124,53 +249,4 @@ internal abstract partial class FlowParticleOverlay : MeshInstance3D, IPreparedM
 		_flowTime += (float)delta * _rateScale;
 		_material.SetShaderParameter("u_time", _flowTime);
 	}
-
-	// 5. 材质 / 彗星 LUT
-	protected bool EnsureMaterial()
-	{
-		if (_material != null) return true;
-		if (!ShaderMaterialFactory.TryCreate(ShaderPath, LogTag, out _material)) return false;
-
-		_material.SetShaderParameter("u_viewport", new Vector2(1920f, 1080f));
-		_material.SetShaderParameter("u_cycle", CycleU);
-		_material.SetShaderParameter("u_rate", CometRate);
-		_material.SetShaderParameter("u_tail_scale", 1.0f);
-		_material.SetShaderParameter("u_time", 0.0f);
-		_material.SetShaderParameter("u_depth_bias", DepthBias);
-		_material.SetShaderParameter("u_comet_tex", BuildCometTexture());
-		ConfigureMaterial(_material);
-		return true;
-	}
-
-	/// <summary>512×4 的剖面 LUT：p=0 是亮头，随后衰减成尾，duty 之后是暗间隙。</summary>
-	ImageTexture BuildCometTexture()
-	{
-		int w = CometLutWidth, h = CometLutVariants;
-		var bytes = new byte[w * h];
-
-		for (int row = 0; row < h; row++)
-		{
-			float duty = LutDutyBase + LutDutyStep * row;
-			float power = LutPowerBase + LutPowerStep * row;
-
-			for (int x = 0; x < w; x++)
-			{
-				float p = x / (float)w;
-				float value = 0f;
-				if (p < duty)
-				{
-					float t = p / duty;
-					float head = Mathf.Exp(-t * t * 120f);
-					float tail = Mathf.Pow(1f - t, power) * LutTailAmplitude;
-					float grain = 0.86f + 0.14f * Mathf.Sin(t * 33f + row * 1.9f);
-					value = Mathf.Max(head, tail * grain);
-				}
-				bytes[row * w + x] = (byte)Math.Round(Mathf.Clamp(value, 0f, 1f) * 255f);
-			}
-		}
-
-		using var image = Image.CreateFromData(w, h, false, Image.Format.R8, bytes);
-		return ImageTexture.CreateFromImage(image);
-	}
-
 }

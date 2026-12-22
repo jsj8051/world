@@ -1,4 +1,5 @@
 using System;
+using World.Data;
 using World.H3Grid;
 using World.Utils;
 
@@ -9,15 +10,18 @@ internal static class RegionalRelief
 {
 	const float RegionalRadiusKm = 110;
 
-	internal static float[] Shape(Ball ball, float[] height, float[] mountainM, float sea, float scale)
+	internal static float[] Shape(Ball ball, float[] height, HighlandOps.Field highlands, int seed, TerrainSpec terrain)
 	{
+		float sea = terrain.SeaLevelM;
+		float scale = ElevationScale.From(terrain);
 		float spacing = (float)SpatialScale.Of(ball).NeighborCenterKm;
+		var ridges = new RidgeRelief(seed, terrain, spacing);
 		var elevation = Array.ConvertAll(height, h => Math.Max(0, (h - sea) / scale));
 		var regional = Array.ConvertAll(elevation, h => Math.Min(h, 90));
 		// 限制山峰对周围平原的抬升。陆缘以零高度为基准，避免深海把陆地拉到海面以下。
 		int passes = Math.Clamp((int)Math.Round(2 * Math.Pow(RegionalRadiusKm / spacing, 2)), 1, 24);
 		FieldBlurOps.Blur(ball, regional, FieldBlurOps.NeighborMeanWeight, passes);
-		var belt = Array.ConvertAll(mountainM, m => Math.Min(180, m));
+		var belt = Array.ConvertAll(highlands.MountainM, m => Math.Min(180, m));
 		FieldBlurOps.Blur(ball, belt, FieldBlurOps.NeighborMeanWeight, passes);
 		var result = (float[])height.Clone();
 		for (int i = 0; i < height.Length; i++)
@@ -32,6 +36,8 @@ internal static class RegionalRelief
 			// 限制孤峰对周围的影响。宽山带中的山口共享部分抬升，谷地和峰顶保留高差。
 			float support = MathOps.Smoothstep(24, 92, belt[i]) * MathOps.Smoothstep(10, 45, h);
 			slope += support * Math.Max(0, 36 - 0.18f * h);
+			slope += ridges.OffsetM(ball.CellDirs[i], belt[i], h);
+			slope += PlateauRelief.OffsetM(ball, i, elevation, highlands);
 			result[i] = Math.Max(MathF.BitIncrement(sea), sea + slope * scale);
 		}
 		return result;

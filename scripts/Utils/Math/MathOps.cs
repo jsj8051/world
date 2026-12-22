@@ -1,10 +1,9 @@
 using System;
-using System.Collections.Generic;
 using Godot;
 
 namespace World.Utils;
 
-/// <summary>通用数值核：平滑阶跃、高斯带、球面角权重、两端淡出、已排序样本的分位。没有世界语义。</summary>
+/// <summary>通用数值核：平滑阶跃、高斯带、球面角权重、两端淡出。没有世界语义。</summary>
 public static class MathOps
 {
 	/// <summary>平滑阶跃：<c>x ≤ a</c> ⇒ 0、<c>x ≥ b</c> ⇒ 1，中间二阶连续。<c>b ≤ a</c> ⇒ 硬阶跃。</summary>
@@ -25,9 +24,6 @@ public static class MathOps
 		if (t > 4f || t < -4f) return 0f;
 		return MathF.Exp(-t * t);
 	}
-
-	/// <summary>中心在 0 的高斯带（<c>exp(−(d/w)²)</c>）。</summary>
-	public static float GaussianBand(float d, float w) => GaussianBand(d, 0f, w);
 
 	/// <summary>
 	/// 球面角度核：两个单位方向的夹角余弦的四次方（重合 = 1，垂直 = 0，反向 = 1，故调用方需保证同向）。
@@ -50,16 +46,5 @@ public static class MathOps
 		float head = Mathf.Clamp(t / edge, 0f, 1f);
 		float tail = Mathf.Clamp((1f - t) / edge, 0f, 1f);
 		return head * head * (3f - 2f * head) * tail * tail * (3f - 2f * tail);
-	}
-
-	/// <summary>已升序排序的样本上取分位（0~1）；空样本 ⇒ 0。</summary>
-	public static float QuantileSorted(IReadOnlyList<float> sorted, double q)
-	{
-		if (sorted == null) throw new ArgumentNullException(nameof(sorted));
-		if (sorted.Count == 0) return 0f;
-		int idx = (int)Math.Floor(q * sorted.Count);
-		if (idx < 0) idx = 0;
-		if (idx >= sorted.Count) idx = sorted.Count - 1;
-		return sorted[idx];
 	}
 }

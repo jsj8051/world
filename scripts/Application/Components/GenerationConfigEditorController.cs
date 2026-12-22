@@ -63,7 +63,4 @@ internal sealed class GenerationConfigEditorController
 			(int)config.SeaLevel, (int)config.Relief, (int)config.Temperature,
 			(int)config.Seasonality, (int)config.Rainfall);
 	}
-
-	internal static int RandomSeed(Random random = null)
-		=> (int)(random ?? Random.Shared).NextInt64(int.MinValue, (long)int.MaxValue + 1);
 }

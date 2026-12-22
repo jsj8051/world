@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using Godot;
 
@@ -20,6 +19,11 @@ public static class SphericalRibbon
 		var p = pts[i];
 		var prev = pts[i > 0 ? i - 1 : 0];
 		var next = pts[i + 1 < n ? i + 1 : n - 1];
+		return SideAt(prev, p, next, out degenerate);
+	}
+
+	public static Vector3 SideAt(Vector3 prev, Vector3 p, Vector3 next, out bool degenerate)
+	{
 		var v = next - prev;
 		v -= p * p.Dot(v);                       // 投影到 p 的切平面
 		float len = v.Length();
@@ -45,21 +49,5 @@ public static class SphericalRibbon
 			indices.Add(a); indices.Add(a + 1); indices.Add(a + 2);
 			indices.Add(a + 1); indices.Add(a + 3); indices.Add(a + 2);
 		}
-	}
-
-	/// <summary>同上，写进预分配的索引数组（大网格走这条，避免 List 再拷一次）；返回写完后的游标。</summary>
-	public static int AppendQuadStrip(int[] indices, int writeIndex, int baseVertex, int pairCount)
-	{
-		for (int i = 0; i + 1 < pairCount; i++)
-		{
-			int a = baseVertex + 2 * i;
-			indices[writeIndex++] = a;
-			indices[writeIndex++] = a + 1;
-			indices[writeIndex++] = a + 2;
-			indices[writeIndex++] = a + 1;
-			indices[writeIndex++] = a + 3;
-			indices[writeIndex++] = a + 2;
-		}
-		return writeIndex;
 	}
 }

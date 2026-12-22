@@ -1,24 +1,25 @@
 using System;
+using World.Utils;
 
 namespace World.Data;
 
 /// <summary>逐格壳型与陆壳省；<see cref="Type"/> 是壳型的唯一真源。</summary>
 public sealed class CrustField
 {
-    public static readonly CrustField Empty =
-        new(Array.Empty<CrustType>(), Array.Empty<int>(), Array.Empty<CrustProvince>());
-
-    public CrustType[] Type { get; }
+    public ReadOnlyColumn<CrustType> Type { get; }
     /// <summary>逐格陆壳省编号；洋壳 = −1。</summary>
-    public int[] ProvinceId { get; }
+    public ReadOnlyColumn<int> ProvinceId { get; }
     /// <summary>陆壳省表（下标 = 编号）。</summary>
-    public CrustProvince[] Provinces { get; }
+    public ReadOnlyColumn<CrustProvince> Provinces { get; }
 
     public CrustField(CrustType[] type, int[] provinceId, CrustProvince[] provinces)
+        : this(ReadOnlyColumn.Copy(type), ReadOnlyColumn.Copy(provinceId), ReadOnlyColumn.Copy(provinces)) { }
+
+    internal CrustField(ReadOnlyColumn<CrustType> type, ReadOnlyColumn<int> provinceId, ReadOnlyColumn<CrustProvince> provinces)
     {
-        Type = type ?? throw new ArgumentNullException(nameof(type));
-        ProvinceId = provinceId ?? throw new ArgumentNullException(nameof(provinceId));
-        Provinces = provinces ?? throw new ArgumentNullException(nameof(provinces));
+        Type = type;
+        ProvinceId = provinceId;
+        Provinces = provinces;
         if (type.Length != provinceId.Length)
             throw new ArgumentException($"壳型长度 {type.Length} ≠ 省编号长度 {provinceId.Length}", nameof(provinceId));
 

@@ -4,6 +4,7 @@ using World.Application.Components;
 using World.Application.MapViewing;
 using World.Data;
 using World.Data.Generation;
+using World.Utils;
 
 namespace World.Tests;
 
@@ -21,25 +22,20 @@ internal static class ComponentLogicTests
 		internal bool LastSaveAsNew;
 		internal Guid? LastDeleted;
 
-		public ProfileLibraryItem[] Profiles => Items.ToArray();
+		public IReadOnlyList<ProfileLibraryItem> Profiles => Items;
 		public Guid? SelectedProfileId => Selected;
 		public bool HasUnappliedChanges => Dirty;
 		internal bool AllowDraftSync = true;
 
-		public bool TrySyncDraft() => AllowDraftSync;
+		internal int EditorUpdates;
+		internal ProfileLibraryController CreateController() => new(this, () => AllowDraftSync, () => EditorUpdates++);
 
-		public ProfileSelectOutcome TrySelectProfile(Guid id)
+		public bool LoadProfile(Guid id)
 		{
-			if (RejectSelection) return ProfileSelectOutcome.Rejected;
-			if (Dirty) return ProfileSelectOutcome.ConfirmationRequired;
-			Selected = id;
-			return ProfileSelectOutcome.Selected;
-		}
-
-		public void LoadProfile(Guid id)
-		{
+			if (RejectSelection) return false;
 			Selected = id;
 			Loads++;
+			return true;
 		}
 
 		public void SaveProfile(string name, bool saveAsNew)
@@ -111,8 +107,8 @@ internal static class ComponentLogicTests
 
 	internal static void EditorRandomSeedIsSeeded()
 	{
-		int first = GenerationConfigEditorController.RandomSeed(new Random(7));
-		int second = GenerationConfigEditorController.RandomSeed(new Random(7));
+		int first = RandomSeed.Next(new Random(7));
+		int second = RandomSeed.Next(new Random(7));
 		Program.True(first == second, "相同种子的随机种子必须一致");
 	}
 
@@ -124,14 +120,21 @@ internal static class ComponentLogicTests
 		host.Items.Add(first);
 		host.Items.Add(second);
 		host.Selected = first.Id;
-		var controller = new ProfileLibraryController(host);
+		var controller = host.CreateController();
 		Program.True(controller.SelectedIndex == 0 && controller.HasSelection, "选中项必须映射到列表下标");
 
 		controller.Select(1);
-		Program.True(host.Selected == second.Id && controller.Confirmation == null, "草稿干净时必须直接载入");
+		Program.True(host.Selected == second.Id && controller.Confirmation == null && host.EditorUpdates == 1, "草稿干净时必须直接载入并回填");
 
 		host.Selected = first.Id;
 		host.Dirty = true;
+		host.AllowDraftSync = false;
+		int refreshes = 0;
+		controller.StateChanged += () => refreshes++;
+		controller.Select(1);
+		Program.True(refreshes == 1 && controller.SelectedIndex == 0, "同步失败后通知列表恢复原选中项");
+		Program.True(host.EditorUpdates == 1 && controller.Confirmation == null, "非法草稿不得载入或弹确认");
+		host.AllowDraftSync = true;
 		controller.Select(1);
 		Program.True(controller.Confirmation?.Kind == ProfileConfirmationKind.Load && host.Selected == first.Id,
 			"草稿有修改时必须先确认且不改变选中项");
@@ -140,17 +143,17 @@ internal static class ComponentLogicTests
 
 		controller.Select(1);
 		controller.Confirm();
-		Program.True(host.Loads == 1 && host.Selected == second.Id && controller.Confirmation == null,
+		Program.True(host.Loads == 2 && host.EditorUpdates == 2 && host.Selected == second.Id && controller.Confirmation == null,
 			"确认后必须载入最初请求的配置");
 
 		host.Dirty = false;
 		host.RejectSelection = true;
 		controller.Select(0);
-		Program.True(host.Selected == second.Id && controller.Confirmation == null && host.Loads == 1,
+		Program.True(host.Selected == second.Id && controller.Confirmation == null && host.Loads == 2 && host.EditorUpdates == 2,
 			"宿主拒绝选择时不得载入或创建确认操作");
 		controller.Select(-1);
 		controller.Select(host.Items.Count);
-		Program.True(host.Selected == second.Id && host.Loads == 1,
+		Program.True(host.Selected == second.Id && host.Loads == 2 && host.EditorUpdates == 2,
 			"非法列表下标不得执行档案操作");
 	}
 
@@ -160,7 +163,7 @@ internal static class ComponentLogicTests
 		var host = new FakeProfileHost();
 		host.Items.Add(first);
 		host.Selected = first.Id;
-		var controller = new ProfileLibraryController(host);
+		var controller = host.CreateController();
 
 		controller.RequestSave();
 		Program.True(controller.NameDialog?.Title == "保存配置" && controller.NameDialog?.InitialName == "First",
@@ -193,7 +196,7 @@ internal static class ComponentLogicTests
 		var host = new FakeProfileHost();
 		host.Items.Add(profile);
 		host.Selected = profile.Id;
-		var controller = new ProfileLibraryController(host);
+		var controller = host.CreateController();
 
 		controller.RequestDelete();
 		Program.True(controller.Confirmation?.Kind == ProfileConfirmationKind.Delete, "删除必须先确认");
@@ -249,28 +252,14 @@ internal static class ComponentLogicTests
 	{
 		var cell = new PickedCell
 		{
-			CellId = 0x2A, LatDeg = -12.34f, LngDeg = 56.78f, ElevM = 123f,
+			CellId = 0x2A, LatDeg = -12.34f, LngDeg = 56.78f, Environment = new CellEnvironment { Elevation = ElevationLevel.Lowland },
 			IsLand = true, LandFraction = 0.5f, DistToCoast = 3, DistToLand = 4,
 		};
-		MapSelectionContent plain = CellInfoCardFormatter.Describe(cell, "丘陵", null);
+		MapSelectionContent plain = CellInfoCardController.DescribeSelection(cell, null);
 		Program.True(plain.Summary.Contains("12.3°S") && plain.Summary.Contains("56.8°E")
-			&& plain.Summary.Contains("+123 m") && plain.Summary.Contains("丘陵") && plain.Summary.Contains("陆地"),
+			&& !plain.Summary.Contains(" m") && plain.Summary.Contains("低地") && plain.Summary.Contains("陆地"),
 			"摘要必须包含坐标、海拔档位与海陆");
 		Program.True(plain.Details.Length == 0 && plain.ExpandedDetails.Length == 0,
-			"无地壳详情必须隐藏地壳段");
-
-		CrustCellBoundary[] edges =
-		{
-			new(2, BoundaryKind.Convergent, ConvergenceKind.Subduction, BoundarySideRole.Overriding, -10, 5),
-			new(3, BoundaryKind.Divergent, ConvergenceKind.None, BoundarySideRole.None, 4, 1),
-		};
-		var crust = new CrustCellDetails(1, CrustType.Continental, 12.5, 0.25, 30, 90, 2.5, 800, 120, edges);
-		MapSelectionContent detailed = CellInfoCardFormatter.Describe(cell, "丘陵", crust);
-		Program.True(detailed.Details.Length > 0 && detailed.ExpandedDetails.Length > 0, "有边界时必须显示地壳段与边界开关");
-		Program.True(detailed.ExpansionCaption.Contains("2") && detailed.ExpandedDetails.Contains("邻接板块 2")
-			&& detailed.ExpandedDetails.Contains("邻接板块 3"), "边界列表必须列出全部相邻边界");
-		Program.True(detailed.Details.Contains("表层板块 1") && detailed.Details.Contains("陆壳")
-			&& detailed.Details.Contains("俯冲") && detailed.Details.Contains("东（90°）"),
-			"地壳段必须包含板块、壳型、运动方向与首条边界摘要");
+			"基础摘要不应产生额外详情");
 	}
 }

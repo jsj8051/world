@@ -66,6 +66,20 @@ namespace World.Utils.H3
             return Trim(buf);
         }
 
+        /// <summary>按格号升序返回直接邻格。每个并发调用方独占一个七格缓冲区。</summary>
+        internal static ReadOnlySpan<ulong> ReadSortedNeighbors(ulong origin, ulong[] disk)
+        {
+            if (disk.Length != 7) throw new ArgumentException("H3 一环缓冲需要七个槽位", nameof(disk));
+            Array.Clear(disk);
+            ThrowOnError(H3Native.gridDisk(origin, 1, disk), "GridDisk");
+            int count = 0;
+            foreach (ulong id in disk)
+                if (id != Null && id != origin) disk[count++] = id;
+            var neighbors = disk.AsSpan(0, count);
+            neighbors.Sort();
+            return neighbors;
+        }
+
         /// <summary>k-ring 不安全版：假设途经全是六边形、无五边形（更快；遇五边形畸变抛错）。</summary>
         public static ulong[] GridDiskUnsafe(ulong origin, int k)
         {
@@ -266,9 +280,21 @@ namespace World.Utils.H3
         public static ulong[] CellToVertexes(ulong cell)
         {
             ulong[] buf = new ulong[6];
-            uint err = H3Native.cellToVertexes(cell, buf);
+            var vertices = ReadCellVertices(cell, buf);
+            return vertices.Length == buf.Length ? buf : vertices.ToArray();
+        }
+
+        /// <summary>批量枚举时复用六个角点槽。返回的视图只在下一次写入前有效。</summary>
+        internal static ReadOnlySpan<ulong> ReadCellVertices(ulong cell, ulong[] buffer)
+        {
+            if (buffer.Length != 6) throw new ArgumentException("H3 格角点缓冲需要六个槽位", nameof(buffer));
+            Array.Clear(buffer);
+            uint err = H3Native.cellToVertexes(cell, buffer);
             ThrowOnError(err, "CellToVertexes");
-            return Trim(buf);
+            int count = 0;
+            foreach (ulong id in buffer)
+                if (id != Null) buffer[count++] = id;
+            return buffer.AsSpan(0, count);
         }
 
         /// <summary>顶点索引 → 经纬度（弧度）。</summary>

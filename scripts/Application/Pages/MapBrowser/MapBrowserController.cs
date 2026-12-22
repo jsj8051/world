@@ -59,7 +59,7 @@ internal sealed class MapBrowserController : IDisposable
 		{
 			if (State == MapBrowserState.Loading)
 			{
-				BrowseOutcome outcome = _flow.Poll();
+				var outcome = _flow.Poll();
 				while (_flow.TryReadProgress(out WorkSignal progress))
 				{
 					if (progress.Kind == WorkSignalKind.JobCompleted) continue;
@@ -71,16 +71,16 @@ internal sealed class MapBrowserController : IDisposable
 					else if (progress.StageId == MapBrowseJob.FactsStage)
 						AdvanceProgress(DecodeCompletePercent, FactsCompletePercent);
 				}
-				if (outcome.State == BrowseState.Failed) { Fail(outcome.Failure); return; }
-				if (outcome.State == BrowseState.Abandoned) { Dispose(); return; }
-				if (outcome.State == BrowseState.Succeeded)
+				if (outcome.State == LoadState.Failed) { Fail(outcome.Failure); return; }
+				if (outcome.State == LoadState.Abandoned) { Dispose(); return; }
+				if (outcome.State == LoadState.Succeeded)
 				{
-					Title = outcome.Source.Snapshot.Manifest.Title;
-					CellCount = outcome.Source.Facts.Ball.CellIds.Length;
+					Title = outcome.Result.Title;
+					CellCount = outcome.Result.Facts.Ball.CellIds.Length;
 					_flow.Dispose();
 					State = MapBrowserState.Building;
 					Stage = "装配地图画面";
-					_presentation.Begin(outcome.Source);
+					_presentation.Begin(outcome.Result);
 					ProgressStep = 0;
 					ProgressTotal = _presentation.BuildTotal;
 					AdvanceProgress(FactsCompletePercent, 100);

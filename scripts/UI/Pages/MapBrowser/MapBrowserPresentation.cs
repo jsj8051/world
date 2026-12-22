@@ -38,7 +38,7 @@ internal sealed class MapBrowserPresentation : IMapBrowserPresentation, IDisposa
 
 	internal bool HandleInput(InputEvent input)
 	{
-		if (!_active || _mapExport == null || _viewer.Presentation.SwapActive || !MapExportShortcut.Matches(input)) return false;
+		if (!_active || _mapExport == null || !MapExportShortcut.Matches(input)) return false;
 		try { GD.Print($"[MAP] 地图图片已导出：{_mapExport.Export()}"); }
 		catch (Exception error) { GD.PushError($"[MAP] 导出失败：{error.Message}"); }
 		return true;

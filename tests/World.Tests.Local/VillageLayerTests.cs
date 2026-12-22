@@ -23,17 +23,20 @@ static class VillageLayerTests
 
 	public static void StageAndModeGateVisibility()
 	{
+		var terrain = new TerrainMode(null);
 		foreach (WorldStage stage in Enum.GetValues<WorldStage>())
-		foreach (var mode in WorldGenMapModes.CreateAll(null))
 		{
-			bool expected = stage != WorldStage.GeographyMap && mode is TerrainMode;
-			if (VillageLayerController.IsApplicable(stage, mode, 1) != expected)
-				throw new Exception($"Unexpected village visibility: {stage}, {mode.GetType().Name}");
-			if (VillageLayerController.IsApplicable(stage, mode, 0))
+			foreach (var zoom in Enum.GetValues<MapZoomLevel>())
+				if (VillageLayerController.IsApplicable(stage, terrain.Shows(MapOverlay.Villages, zoom), 1))
+					throw new Exception($"Terrain must hide populated villages: {stage}, {zoom}");
+			bool allowed = stage is WorldStage.CivilizationEvolution or WorldStage.Playing;
+			if (VillageLayerController.IsApplicable(stage, true, 1) != allowed)
+				throw new Exception($"Unexpected village visibility for an enabled layer: {stage}");
+			if (VillageLayerController.IsApplicable(stage, true, 0))
 				throw new Exception("Empty village layers must be hidden.");
 		}
-		if (VillageLayerController.IsApplicable(WorldStage.Playing, null, 1)
-			|| VillageLayerController.IsApplicable((WorldStage)99, new TerrainMode(null), 1))
+		if (VillageLayerController.IsApplicable(WorldStage.Playing, false, 1)
+			|| VillageLayerController.IsApplicable((WorldStage)99, true, 1))
 			throw new Exception("Unknown stage or mode must not enable villages.");
 	}
 
@@ -54,7 +57,7 @@ static class VillageLayerTests
 		owner.Add(new Village(2, 43));
 		if (notifications != 1) throw new Exception("Released subscriptions must remain silent.");
 		foreach (var type in new[] { typeof(CurrentFlowOverlay), typeof(WindFlowOverlay),
-			typeof(RiverLineOverlay), typeof(PlateMotionOverlay), typeof(VillageLayerController) })
+			typeof(RiverLineOverlay), typeof(ContourOverlay), typeof(VillageLayerController) })
 			if (!typeof(IMapLayer).IsAssignableFrom(type))
 				throw new Exception($"{type.Name} must implement the common layer contract.");
 	}
@@ -75,7 +78,7 @@ static class VillageLayerTests
 	public static void LayersExposeSingleUpdateEntry()
 	{
 		foreach (var type in new[] { typeof(CurrentFlowOverlay), typeof(WindFlowOverlay),
-			typeof(RiverLineOverlay), typeof(PlateMotionOverlay), typeof(VillageLayerController) })
+			typeof(RiverLineOverlay), typeof(ContourOverlay), typeof(VillageLayerController) })
 		{
 			foreach (var method in type.GetMethods(System.Reflection.BindingFlags.Public
 				| System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.DeclaredOnly))

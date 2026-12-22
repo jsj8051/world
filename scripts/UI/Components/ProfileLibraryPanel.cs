@@ -26,14 +26,6 @@ public partial class ProfileLibraryPanel : VBoxContainer
 		ApplyState();
 	}
 
-	/// <summary>独立运行或页面禁用时，让控件不可交互。</summary>
-	internal void SetInteractive(bool interactive)
-	{
-		_profiles.MouseFilter = interactive ? MouseFilterEnum.Stop : MouseFilterEnum.Ignore;
-		_rename.Disabled = !interactive;
-		_delete.Disabled = !interactive;
-	}
-
 	public override void _Ready()
 	{
 		_profiles = GetNode<ItemList>("%Profiles");
@@ -67,10 +59,10 @@ public partial class ProfileLibraryPanel : VBoxContainer
 	void ApplyState()
 	{
 		if (_controller == null) return;
-		ProfileLibraryItem[] profiles = _controller.Profiles;
+		var profiles = _controller.Profiles;
 		int selected = _controller.SelectedIndex;
 		_profiles.Clear();
-		for (int i = 0; i < profiles.Length; i++)
+		for (int i = 0; i < profiles.Count; i++)
 		{
 			_profiles.AddItem(profiles[i].Name);
 			if (i == selected) _profiles.Select(i);

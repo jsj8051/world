@@ -60,8 +60,8 @@ internal static class MapCatalogControllerCheck
 		controller.StateChanged += () => stateChanges++;
 
 		controller.Refresh();
-		Require(controller.Entries.Count == 3 && catalogChanges == 1 && stateChanges == 1,
-			"Refresh must load every saved map and notify the view.");
+		Require(controller.Entries.Count == 2 && catalogChanges == 1 && stateChanges == 1,
+			"Refresh must skip other map versions and notify the view.");
 		Require(controller.SelectedIndex == -1 && !controller.CanLoad && !controller.StatusVisible,
 			"A non-empty library must start without a selection or status message.");
 		Require(controller.DetailText.Contains("从左侧选择"), "No selection must show the empty detail prompt.");

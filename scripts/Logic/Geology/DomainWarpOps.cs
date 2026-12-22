@@ -1,3 +1,4 @@
+using World.Data;
 using System;
 using Godot;                 // 仅 Vector3 结构体（纯值类型）；测试宿主可用
 using World.Utils;
@@ -52,7 +53,7 @@ public static class DomainWarpOps
 			throw new ArgumentOutOfRangeException(nameof(wavelengthKm), "域扭曲的波长须为正（km）");
 
 		float ampKm = MathF.Max(0f, amplitudeKm);
-		float ampRad = ampKm / SphericalFbmNoise.WorldRadiusKm;
+		float ampRad = ampKm / PlanetGeometry.PhysicalRadiusKm;
 		return new Warp(
 			new SphericalFbmNoise(SeedDerivation.Derive(seed, saltX), wavelengthKm, octaves),
 			new SphericalFbmNoise(SeedDerivation.Derive(seed, saltY), wavelengthKm, octaves),

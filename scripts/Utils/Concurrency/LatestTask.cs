@@ -4,8 +4,8 @@ using System.Threading.Tasks;
 
 namespace World.Utils;
 
-/// <summary>由单个调用线程提交和领取结果。新请求替换旧请求，旧任务即使忽略取消也无法交付结果。</summary>
-internal sealed class LatestTask<T> : IDisposable
+/// <summary>由单个调用线程提交和领取结果。取消后成功返回的结果交给 discard，该回调可能在工作线程上执行。</summary>
+internal sealed class LatestTask<T>(Action<T> discard = null) : IDisposable
 {
 	CancellationTokenSource _stop;
 	Task<T> _work;
@@ -41,10 +41,12 @@ internal sealed class LatestTask<T> : IDisposable
 		var retired = _work;
 		_work = null;
 		stop.Cancel();
+		var release = discard;
 		_ = retired.ContinueWith(task =>
 		{
-			_ = task.Exception;
 			stop.Dispose();
+			if (task.IsCompletedSuccessfully) release?.Invoke(task.Result);
+			else _ = task.Exception;
 		}, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
 	}
 

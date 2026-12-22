@@ -7,6 +7,7 @@ using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using World.Utils;
 
 namespace World.Data.Maps;
 
@@ -82,12 +83,7 @@ internal static class MapPackageReader
 			throw MapPackageFormat.Failure(MapIssueCode.MissingBlock, MapPackageFormat.ManifestEntry,
 				"The package has no manifest.");
 
-		byte[] manifestBytes = MapPackageFormat.ReadEntry(manifestEntry, GeographyManifest.MaxManifestBytes);
-		ManifestJson json = JsonSerializer.Deserialize<ManifestJson>(manifestBytes, MapPackageFormat.JsonOptions)
-			?? throw MapPackageFormat.Failure(MapIssueCode.UnknownFormat, MapPackageFormat.ManifestEntry,
-				"The manifest is empty.");
-		GeographyManifest manifest = ManifestJsonMapping.ToManifest(json);
-		manifest.ValidateLayout();
+		var manifest = MapPackageFormat.ReadManifest(manifestEntry, cancellation);
 
 		var expected = new HashSet<string>(StringComparer.Ordinal) { MapPackageFormat.ManifestEntry };
 		foreach (MapBlockDescriptor block in manifest.Blocks)
@@ -99,100 +95,60 @@ internal static class MapPackageReader
 			if (!expected.Contains(name))
 				throw MapPackageFormat.Failure(MapIssueCode.UnexpectedBlock, name, "The entry is not declared by the manifest.");
 
-		byte[][] raw = ReadBlocksInParallel(path, manifest, onBlock, cancellation);
-		var blocks = new Dictionary<string, byte[]>(manifest.Blocks.Count, StringComparer.Ordinal);
-		for (int i = 0; i < manifest.Blocks.Count; i++)
-			blocks[manifest.Blocks[i].Id] = raw[i];
-
+		var blocks = ReadBlocksInParallel(path, manifest, onBlock, cancellation);
 		return Build(manifest, blocks);
 	}
 
-	/// <summary>
-	/// 多 worker 并行读取数据块：每个 worker 独立打开文件与 zip 流，按块号取模分片。
-	/// 任何一个块失败即停止其余 worker；全部结束后只抛“最小块号”的那个错误，保证错误定位稳定。
-	/// </summary>
-	static byte[][] ReadBlocksInParallel(string path, GeographyManifest manifest,
+	/// <summary>各分片独占 ZIP 流，按清单序归位。出错后只继续读取序号更小的块，稳定报告首个错误。</summary>
+	static DecodedMapBlock[] ReadBlocksInParallel(string path, GeographyManifest manifest,
 		Action<int, int> onBlock, CancellationToken cancellation)
 	{
 		int count = manifest.Blocks.Count;
-		var data = new byte[count][];
-		if (count == 0) return data;
-
-		int workers = Math.Min(ReadWorkers, count);
+		var data = new DecodedMapBlock[count];
+		var options = BackgroundParallelism.Options(cancellation, ReadWorkers);
+		int workers = Math.Min(options.MaxDegreeOfParallelism, count);
 		int completed = 0;
 		var progressGate = new object();
-		var gate = new object();
+		var errorGate = new object();
 		ExceptionDispatchInfo first = null;
-		int firstIndex = int.MaxValue;
+		int firstIndex = count;
 
-		var tasks = new Task[workers];
-		for (int w = 0; w < workers; w++)
+		Parallel.For(0, workers, options, worker =>
 		{
-			int worker = w;
-			tasks[w] = Task.Run(() =>
+			int index = worker;
+			try
 			{
-				try
+				using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+				using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
+				for (; index < Volatile.Read(ref firstIndex); index += workers)
 				{
-					using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
-					using var archive = new ZipArchive(stream, ZipArchiveMode.Read);
-					for (int i = worker; i < count; i += workers)
-					{
-						cancellation.ThrowIfCancellationRequested();
-						try
+					cancellation.ThrowIfCancellationRequested();
+					MapBlockDescriptor block = manifest.Blocks[index];
+					ZipArchiveEntry entry = archive.GetEntry(block.Path)
+						?? throw MapPackageFormat.Failure(MapIssueCode.MissingBlock, block.Path,
+							"The declared data block is missing.");
+					data[index] = new DecodedMapBlock(entry, block, cancellation);
+					// 计数与通知必须同序，避免取消后仍上报后续进度。
+					if (onBlock != null)
+						lock (progressGate)
 						{
-							MapBlockDescriptor block = manifest.Blocks[i];
-							ZipArchiveEntry entry = archive.GetEntry(block.Path)
-								?? throw MapPackageFormat.Failure(MapIssueCode.MissingBlock, block.Path,
-									"The declared data block is missing.");
-							byte[] bytes = MapPackageFormat.ReadEntry(entry, GeographyManifest.MaxEntryBytes);
-							if (bytes.Length != block.ByteLength)
-								throw MapPackageFormat.Failure(MapIssueCode.InvalidShape, block.Path,
-									"The block length differs from the manifest.");
-							if (MapPackageFormat.Sha256(bytes) != block.Sha256)
-								throw MapPackageFormat.Failure(MapIssueCode.ChecksumMismatch, block.Path,
-									"The block checksum does not match.");
-							data[i] = bytes;
+							cancellation.ThrowIfCancellationRequested();
+							onBlock(++completed, count);
 						}
-						catch (Exception e) when (e is not OperationCanceledException)
-						{
-							lock (gate)
-							{
-								if (i < firstIndex)
-								{
-									firstIndex = i;
-									first = ExceptionDispatchInfo.Capture(e);
-								}
-							}
-							return;
-						}
-						// 计数与通知必须同序，否则慢线程可能在完成通知之后上报旧进度。
-						if (onBlock != null)
-							lock (progressGate) onBlock(++completed, count);
-					}
 				}
-				catch (OperationCanceledException)
+			}
+			catch (Exception e) when (e is not OperationCanceledException || !cancellation.IsCancellationRequested)
+			{
+				lock (errorGate)
 				{
-					// 外部取消：由调用方统一抛。
+					if (index >= firstIndex) return;
+					Volatile.Write(ref firstIndex, index);
+					first = ExceptionDispatchInfo.Capture(e);
 				}
-				catch (Exception e)
-				{
-					lock (gate)
-					{
-						if (first == null)
-						{
-							firstIndex = 0;
-							first = ExceptionDispatchInfo.Capture(e);
-						}
-					}
-				}
-			});
-		}
-
-		Task.WaitAll(tasks);
+			}
+		});
 		cancellation.ThrowIfCancellationRequested();
-		if (first != null) first.Throw();
-		if (!data.All(bytes => bytes != null))
-			throw MapPackageFormat.Failure(MapIssueCode.IoFailure, "package", "A data block was not read.");
+		first?.Throw();
 		return data;
 	}
 
@@ -204,133 +160,145 @@ internal static class MapPackageReader
 			&& name.EndsWith(".bin", StringComparison.Ordinal));
 	}
 
-	static GeographySnapshot Build(GeographyManifest manifest, Dictionary<string, byte[]> blocks)
+	static GeographySnapshot Build(GeographyManifest manifest, DecodedMapBlock[] blocks)
 	{
-		int n = manifest.CellCount;
-		var decoder = new Decoder(manifest, blocks);
-		int p = decoder.Shape("tectonics/plates/plate_id")[0];
-		int q = decoder.Shape("tectonics/crust/provinces/id")[0];
-		int e = decoder.Shape("tectonics/plate_boundaries/edges/cell_a")[0];
-
-
+		var decoder = new Decoder(blocks);
 		var grid = new GridSnapshot(decoder.U64("grid/cell_ids"));
 
-		SurfaceSnapshot surface = decoder.Surface(n, p);
-		var plates = new PlateSnapshot[p];
-		int[] plateIds = decoder.I32("tectonics/plates/plate_id");
-		float[] seedTheta = decoder.F32("tectonics/plates/seed_theta");
-		float[] seedPhi = decoder.F32("tectonics/plates/seed_phi");
-		float[] density = decoder.F32("tectonics/plates/density");
-		float[] omega = decoder.F32("tectonics/plates/omega");
-		for (int i = 0; i < p; i++)
-			plates[i] = new PlateSnapshot(plateIds[i], seedTheta[i], seedPhi[i],
-				new Float3Snapshot(omega[i * 3], omega[i * 3 + 1], omega[i * 3 + 2]), density[i]);
+		var motion = decoder.F32("surface/motion_omega");
+		var surface = new SurfaceSnapshot(decoder.U8("surface/surface_crust_type").Select(MapGeologyWire.FromCrustType),
+			Enumerable.Range(0, motion.Count / 3).Select(i => new Float3Snapshot(motion[i * 3], motion[i * 3 + 1], motion[i * 3 + 2])));
+		var tectonics = ReadTectonics(decoder);
+		var environment = EnvironmentSnapshot.Decode(decoder.U8("environment/cells"), decoder.F32("environment/circulation"), manifest.CellCount);
+		var terrain = new TerrainSnapshot(decoder.F32("hydrology/rivers/routing/routing_height_m"), decoder.Bool("terrain/final_land"),
+			decoder.F32("terrain/final_land_fraction"), decoder.I32("terrain/final_landmass_id"),
+			decoder.I32("terrain/final_landmass_count")[0], decoder.I32("terrain/final_dist_to_coast"),
+			decoder.I32("terrain/final_dist_to_land"));
+		var hydrology = ReadHydrology(decoder);
+		var query = new QueryIndexSnapshot(decoder.I32("query_index/nearest_landmass_id"),
+			decoder.I32("query_index/nearest_landmass_dist_hops"),
+			decoder.I32("query_index/nearest_river_cell"),
+			decoder.I32("query_index/nearest_river_dist_hops"));
 
-		byte[] crustType = decoder.U8("tectonics/crust/type");
-		byte[] provinceType = decoder.U8("tectonics/crust/provinces/type");
-		var provinces = new CrustProvinceSnapshot[q];
-		int[] provinceIds = decoder.I32("tectonics/crust/provinces/id");
-		int[] seedCells = decoder.I32("tectonics/crust/provinces/seed_cell");
-		int[] seedPlates = decoder.I32("tectonics/crust/provinces/seed_plate_id");
-		int[] provinceCounts = decoder.I32("tectonics/crust/provinces/cell_count");
-		for (int i = 0; i < q; i++)
-			provinces[i] = new CrustProvinceSnapshot(provinceIds[i], MapGeologyWire.FromCrustType(provinceType[i]),
-				seedCells[i], seedPlates[i], provinceCounts[i]);
-		var crust = new CrustSnapshot(crustType.Select(MapGeologyWire.FromCrustType),
-			decoder.I32("tectonics/crust/province_id"), provinces);
+		return new GeographySnapshot(manifest, grid, terrain, surface, tectonics, environment, hydrology, query);
+	}
 
-		var edges = new BoundaryEdgeSnapshot[e];
-		int[] cellA = decoder.I32("tectonics/plate_boundaries/edges/cell_a");
-		int[] cellB = decoder.I32("tectonics/plate_boundaries/edges/cell_b");
-		int[] plateA = decoder.I32("tectonics/plate_boundaries/edges/plate_a");
-		int[] plateB = decoder.I32("tectonics/plate_boundaries/edges/plate_b");
-		for (int i = 0; i < e; i++) edges[i] = new BoundaryEdgeSnapshot(cellA[i], cellB[i], plateA[i], plateB[i]);
-		var pairs = new BoundaryPairSnapshot[p * p];
-		int[] pairA = decoder.I32("tectonics/plate_boundaries/pairs/plate_a");
-		int[] pairB = decoder.I32("tectonics/plate_boundaries/pairs/plate_b");
-		int[] pairStart = decoder.I32("tectonics/plate_boundaries/pairs/edge_start");
-		int[] pairCount = decoder.I32("tectonics/plate_boundaries/pairs/edge_count");
-		for (int i = 0; i < pairs.Length; i++)
-			pairs[i] = new BoundaryPairSnapshot(pairA[i], pairB[i], pairStart[i], pairCount[i]);
-		var boundaries = new PlateBoundariesSnapshot(decoder.I32("tectonics/plate_boundaries/plate_count")[0],
-			edges, pairs, decoder.I32("tectonics/plate_boundaries/cell_edge_start"),
-			decoder.I32("tectonics/plate_boundaries/cell_edge_index"));
-
-		byte[] edgeKind = decoder.U8("tectonics/boundary_fields/edge_kind");
-		byte[] roleA = decoder.U8("tectonics/boundary_fields/edge_role_a");
-		byte[] roleB = decoder.U8("tectonics/boundary_fields/edge_role_b");
+	static TectonicsSnapshot ReadTectonics(Decoder decoder)
+	{
+		var plates = ReadPlates(decoder);
+		var crust = ReadCrust(decoder);
+		var boundaries = ReadBoundaries(decoder);
+		var edgeKind = decoder.U8("tectonics/boundary_fields/edge_kind");
+		var roleA = decoder.U8("tectonics/boundary_fields/edge_role_a");
+		var roleB = decoder.U8("tectonics/boundary_fields/edge_role_b");
 		var fields = new BoundaryFieldsSnapshot(decoder.F32("tectonics/boundary_fields/edge_motion"),
 			edgeKind.Select(MapGeologyWire.FromBoundaryKind), roleA.Select(MapGeologyWire.FromBoundarySideRole),
 			roleB.Select(MapGeologyWire.FromBoundarySideRole));
 
-		byte[] sideA = decoder.U8("tectonics/final_boundary/side_type_a");
-		byte[] sideB = decoder.U8("tectonics/final_boundary/side_type_b");
-		byte[] convergence = decoder.U8("tectonics/final_boundary/convergence_kind");
+		var sideA = decoder.U8("tectonics/final_boundary/side_type_a");
+		var sideB = decoder.U8("tectonics/final_boundary/side_type_b");
+		var convergence = decoder.U8("tectonics/final_boundary/convergence_kind");
 		var finalBoundary = new FinalBoundarySnapshot(sideA.Select(MapGeologyWire.FromCrustType),
 			sideB.Select(MapGeologyWire.FromCrustType), convergence.Select(MapGeologyWire.FromConvergenceKind),
-			decoder.Nullable("tectonics/final_boundary/normal_km_per_ma", e),
-			decoder.Nullable("tectonics/final_boundary/shear_km_per_ma", e));
+			decoder.Nullable("tectonics/final_boundary/normal_km_per_ma"),
+			decoder.Nullable("tectonics/final_boundary/shear_km_per_ma"));
+		return new TectonicsSnapshot(plates, crust, decoder.I32("tectonics/plate_of_cell"), boundaries,
+			fields, finalBoundary, ReadChannels(decoder));
+	}
 
+	static PlateSnapshot[] ReadPlates(Decoder decoder)
+	{
+		var plateIds = decoder.I32("tectonics/plates/plate_id");
+		var plates = new PlateSnapshot[plateIds.Count];
+		var seedTheta = decoder.F32("tectonics/plates/seed_theta");
+		var seedPhi = decoder.F32("tectonics/plates/seed_phi");
+		var density = decoder.F32("tectonics/plates/density");
+		var omega = decoder.F32("tectonics/plates/omega");
+		for (int i = 0; i < plates.Length; i++)
+			plates[i] = new PlateSnapshot(plateIds[i], seedTheta[i], seedPhi[i],
+				new Float3Snapshot(omega[i * 3], omega[i * 3 + 1], omega[i * 3 + 2]), density[i]);
+		return plates;
+	}
+
+	static CrustSnapshot ReadCrust(Decoder decoder)
+	{
+		var crustType = decoder.U8("tectonics/crust/type");
+		var provinceType = decoder.U8("tectonics/crust/provinces/type");
+		var provinceIds = decoder.I32("tectonics/crust/provinces/id");
+		var provinces = new CrustProvinceSnapshot[provinceIds.Count];
+		var seedCells = decoder.I32("tectonics/crust/provinces/seed_cell");
+		var seedPlates = decoder.I32("tectonics/crust/provinces/seed_plate_id");
+		var provinceCounts = decoder.I32("tectonics/crust/provinces/cell_count");
+		for (int i = 0; i < provinces.Length; i++)
+			provinces[i] = new CrustProvinceSnapshot(provinceIds[i], MapGeologyWire.FromCrustType(provinceType[i]),
+				seedCells[i], seedPlates[i], provinceCounts[i]);
+		return new CrustSnapshot(crustType.Select(MapGeologyWire.FromCrustType),
+			decoder.I32("tectonics/crust/province_id"), provinces);
+	}
+
+	static PlateBoundariesSnapshot ReadBoundaries(Decoder decoder)
+	{
+		var cellA = decoder.I32("tectonics/plate_boundaries/edges/cell_a");
+		var edges = new BoundaryEdgeSnapshot[cellA.Count];
+		var cellB = decoder.I32("tectonics/plate_boundaries/edges/cell_b");
+		var plateA = decoder.I32("tectonics/plate_boundaries/edges/plate_a");
+		var plateB = decoder.I32("tectonics/plate_boundaries/edges/plate_b");
+		for (int i = 0; i < edges.Length; i++) edges[i] = new BoundaryEdgeSnapshot(cellA[i], cellB[i], plateA[i], plateB[i]);
+		var pairA = decoder.I32("tectonics/plate_boundaries/pairs/plate_a");
+		var pairs = new BoundaryPairSnapshot[pairA.Count];
+		var pairB = decoder.I32("tectonics/plate_boundaries/pairs/plate_b");
+		var pairStart = decoder.I32("tectonics/plate_boundaries/pairs/edge_start");
+		var pairCount = decoder.I32("tectonics/plate_boundaries/pairs/edge_count");
+		for (int i = 0; i < pairs.Length; i++)
+			pairs[i] = new BoundaryPairSnapshot(pairA[i], pairB[i], pairStart[i], pairCount[i]);
+		return new PlateBoundariesSnapshot(decoder.I32("tectonics/plate_boundaries/plate_count")[0],
+			edges, pairs, decoder.I32("tectonics/plate_boundaries/cell_edge_start"),
+			decoder.I32("tectonics/plate_boundaries/cell_edge_index"));
+	}
+
+	static List<TectonicInfluenceSnapshot> ReadChannels(Decoder decoder)
+	{
 		var channels = new List<TectonicInfluenceSnapshot>();
 		for (int channel = 0; channel < MapPackageFormat.ChannelNames.Length; channel++)
 		{
-			string prefix = "tectonics/tectonic_channel/" + MapPackageFormat.ChannelNames[channel] + "/";
-			int s = decoder.Shape(prefix + "sources/edge_index")[0];
-			int[] sourceEdges = decoder.I32(prefix + "sources/edge_index");
-			int[] sourceCells = decoder.I32(prefix + "sources/side_cell");
-			byte[] sourceChannels = decoder.U8(prefix + "sources/channel");
-			var sources = new TectonicSourceSnapshot[s];
-			for (int i = 0; i < s; i++)
+			string prefix = MapPackageFormat.ChannelPrefix(channel);
+			var sourceEdges = decoder.I32(prefix + "sources/edge_index");
+			var sourceCells = decoder.I32(prefix + "sources/side_cell");
+			var sourceChannels = decoder.U8(prefix + "sources/channel");
+			var sources = new TectonicSourceSnapshot[sourceEdges.Count];
+			for (int i = 0; i < sources.Length; i++)
 				sources[i] = new TectonicSourceSnapshot(sourceEdges[i], sourceCells[i],
 					MapGeologyWire.FromTectonicChannel(sourceChannels[i]));
 			channels.Add(new TectonicInfluenceSnapshot(MapGeologyWire.FromTectonicChannel((byte)channel), sources,
 				decoder.F32(prefix + "distance_km"), decoder.I32(prefix + "source_index")));
 		}
+		return channels;
+	}
 
-		var tectonics = new TectonicsSnapshot(plates, crust, decoder.I32("tectonics/plate_of_cell"), boundaries,
-			fields, finalBoundary, channels);
-
-		var climate = new ClimateSnapshot(
-			decoder.F32("climate/precipitation_mm"), decoder.F32("climate/precipitation_monthly_mm"),
-			decoder.F32("climate/temperature_c"), decoder.F32("climate/temperature_monthly_c"),
-			decoder.F32("climate/hot_month_c"), decoder.F32("climate/cold_month_c"),
-			decoder.F32("climate/pressure_annual_hpa"), decoder.F32("climate/pressure_monthly_hpa"),
-			decoder.F32("climate/dry_month_mm"), decoder.I32("climate/dry_month_index"),
-			decoder.Wind("climate/wind/surface", WindKind.Surface),
-			decoder.Wind("climate/wind/low", WindKind.Low),
-			decoder.Wind("climate/wind/free", WindKind.Free),
-			decoder.F32("climate/ocean_current_direction"), decoder.F32("climate/ocean_current_warmth"),
-			decoder.F32("climate/ocean_current_strength"));
-
-		var terrain = new TerrainSnapshot(decoder.F32("terrain/height_m"), decoder.Bool("terrain/final_land"),
-			decoder.F32("terrain/final_land_fraction"), decoder.I32("terrain/final_landmass_id"),
-			decoder.I32("terrain/final_landmass_count")[0], decoder.I32("terrain/final_dist_to_coast"),
-			decoder.I32("terrain/final_dist_to_land"));
-
+	static HydrologySnapshot ReadHydrology(Decoder decoder)
+	{
 		var rivers = new RiversSnapshot(decoder.I32("hydrology/rivers/downstream"),
 			decoder.I32("hydrology/rivers/flow_accum"), decoder.F64("hydrology/rivers/flow_accum_km2"),
 			decoder.Bool("hydrology/rivers/is_river"), decoder.I32("hydrology/rivers/sink_count")[0],
-			decoder.F32("hydrology/rivers/runoff_accum"), decoder.F64("hydrology/rivers/runoff_accum_km3"),
-			decoder.F32("hydrology/rivers/runoff_threshold")[0],
-			decoder.F64("hydrology/rivers/river_threshold_km2")[0],
+			decoder.F64("hydrology/rivers/runoff_accum_km3"),
 			new HydrologyRoutingSnapshot(decoder.Bool("hydrology/rivers/routing/used_fill")[0],
 				decoder.F32("hydrology/rivers/routing/routing_height_m"),
 				decoder.F32("hydrology/rivers/routing/fill_depth_m"),
 				decoder.I32("hydrology/rivers/routing/depression_count")[0],
 				decoder.F64("hydrology/rivers/routing/max_fill_depth_m")[0],
 				decoder.I32("hydrology/rivers/routing/filled_cell_count")[0]),
-			decoder.OptionalF32(GeographyManifest.MonthlyDischargeBlock));
+			decoder.F64("hydrology/rivers/seasonal_runoff_km3"));
 
 		var topology = new RiverTopologySnapshot(decoder.I32("hydrology/river_topology/downstream_river"),
 			decoder.I32("hydrology/river_topology/upstream_count"),
 			decoder.I32("hydrology/river_topology/node_kind"),
-			decoder.F32("hydrology/river_topology/accum_mm"),
 			decoder.I32("hydrology/river_topology/river_cell_count")[0],
 			decoder.I32("hydrology/river_topology/source_count")[0],
 			decoder.I32("hydrology/river_topology/confluence_count")[0],
 			decoder.I32("hydrology/river_topology/outlet_count")[0],
 			decoder.I32("hydrology/river_topology/sources"),
-			decoder.I32("hydrology/river_topology/outlets"));
+			decoder.I32("hydrology/river_topology/outlets"),
+			decoder.I32("hydrology/river_topology/main_inflow"));
 
 		var riverLines = new RiverLinesSnapshot(decoder.I32("hydrology/river_lines/source_res")[0],
 			decoder.I32("hydrology/river_lines/line_cells/point_offsets"),
@@ -342,12 +310,12 @@ internal static class MapPackageReader
 			decoder.I32("hydrology/basins/terminal_cell"), decoder.Bool("hydrology/basins/terminates_at_ocean"),
 			decoder.I32("hydrology/basins/basin_count")[0], decoder.I32("hydrology/basins/kind"),
 			decoder.I32("hydrology/basins/outlet"), decoder.I32("hydrology/basins/area"),
-			decoder.F64("hydrology/basins/area_km2"), decoder.F32("hydrology/basins/accum_mm"),
+			decoder.F64("hydrology/basins/area_km2"),
 			decoder.I32("hydrology/basins/ocean_basin_count")[0],
 			decoder.I32("hydrology/basins/endorheic_basin_count")[0]);
 
 		var lakes = new LakesSnapshot(decoder.I32("hydrology/lakes/lake_count")[0],
-			decoder.I32("hydrology/lakes/depression_id_of"), decoder.I32("hydrology/lakes/basin_id_of"),
+			decoder.I32("hydrology/lakes/basin_id_of"),
 			decoder.I32("hydrology/lakes/lake_of_basin"), decoder.F32("hydrology/lakes/surface_elevation_m"),
 			decoder.F64("hydrology/lakes/area_km2"), decoder.F64("hydrology/lakes/volume_km3"),
 			decoder.F32("hydrology/lakes/spill_elevation_m"), decoder.I32("hydrology/lakes/outlet_cell"));
@@ -362,69 +330,33 @@ internal static class MapPackageReader
 			decoder.I32("hydrology/water_system/lake_node_count")[0],
 			decoder.I32("hydrology/water_system/sink_count")[0]);
 
-		var hydrology = new HydrologySnapshot(rivers, topology, riverLines, basins, lakes, water);
-		var query = new QueryIndexSnapshot(decoder.I32("query_index/nearest_landmass_id"),
-			decoder.I32("query_index/nearest_landmass_dist_hops"),
-			decoder.I32("query_index/nearest_river_cell"),
-			decoder.I32("query_index/nearest_river_dist_hops"));
-
-		return new GeographySnapshot(manifest, grid, terrain, surface, tectonics, climate, hydrology, query);
+		return new HydrologySnapshot(rivers, topology, riverLines, basins, lakes, water);
 	}
 
 	sealed class Decoder
 	{
-		readonly Dictionary<string, MapBlockDescriptor> _descriptors;
-		readonly Dictionary<string, byte[]> _blocks;
+		readonly Dictionary<string, DecodedMapBlock> _blocks;
 
-		public Decoder(GeographyManifest manifest, Dictionary<string, byte[]> blocks)
+		public Decoder(DecodedMapBlock[] blocks)
+			=> _blocks = blocks.ToDictionary(block => block.Descriptor.Id, StringComparer.Ordinal);
+
+		public SnapshotArray<byte> U8(string id) => _blocks[id].Column<byte>();
+		public SnapshotArray<int> I32(string id) => _blocks[id].Column<int>();
+		public SnapshotArray<float> F32(string id) => _blocks[id].Column<float>();
+		public SnapshotArray<double> F64(string id) => _blocks[id].Column<double>();
+		public SnapshotArray<ulong> U64(string id) => _blocks[id].Column<ulong>();
+		public SnapshotArray<bool> Bool(string id)
 		{
-			_descriptors = manifest.Blocks.ToDictionary(block => block.Id, StringComparer.Ordinal);
-			_blocks = blocks;
+			var bytes = U8(id);
+			return new SnapshotArray<bool>(bytes.Count, values =>
+			{
+				for (int i = 0; i < values.Length; i++) values[i] = bytes[i] != 0;
+			});
 		}
 
-		public int[] Shape(string id) => _descriptors[id].Shape.ToArray();
-
-		public byte[] U8(string id) => Array<byte>(id, MapBlockElementType.U8);
-		public int[] I32(string id) => Array<int>(id, MapBlockElementType.I32);
-		public float[] OptionalF32(string id) => _descriptors.ContainsKey(id) ? F32(id) : null;
-		public float[] F32(string id) => Array<float>(id, MapBlockElementType.F32);
-		public double[] F64(string id) => Array<double>(id, MapBlockElementType.F64);
-		public ulong[] U64(string id) => Array<ulong>(id, MapBlockElementType.U64);
-		public bool[] Bool(string id) => U8(id).Select(value => value != 0).ToArray();
-
-		public NullableFloat64Snapshot Nullable(string id, int count)
+		public NullableFloat64Snapshot Nullable(string id)
 			=> new(U8(id + "_valid"), F64(id));
 
-		public WindSetSnapshot Wind(string prefix, WindKind kind)
-			=> new(kind, F32(prefix + "/monthly"), F32(prefix + "/annual"), F32(prefix + "/annual_speed"));
-
-		public SurfaceSnapshot Surface(int n, int p)
-		{
-			var types = U8("surface/surface_crust_type").Select(MapGeologyWire.FromCrustType);
-			var omega = Float3("surface/motion_omega", p);
-			if (!_descriptors.ContainsKey("surface/projected/emergent_fraction"))
-				return new SurfaceSnapshot(types, omega, null);
-			return new SurfaceSnapshot(types, omega,
-				new ProjectedSurfaceSnapshot(F32("surface/projected/emergent_fraction"),
-					F32("surface/projected/land_height_m"), F32("surface/projected/water_height_m"),
-					F32("surface/projected/material_height_m"), F64("surface/projected/oceanic_coverage"),
-					Nullable("surface/projected/ocean_age_ma", n), Double3("surface/projected/physical_omega_rad_per_ma", p),
-					F64("surface/projected/volcanic_rate_km_per_ma"),
-					F64("surface/projected/emergent_land_fraction")[0]));
-		}
-
-		Float3Snapshot[] Float3(string id, int count) => Array<float>(id, MapBlockElementType.F32)
-			.Chunk(3).Select(v => new Float3Snapshot(v[0], v[1], v[2])).ToArray();
-		Double3Snapshot[] Double3(string id, int count) => Array<double>(id, MapBlockElementType.F64)
-			.Chunk(3).Select(v => new Double3Snapshot(v[0], v[1], v[2])).ToArray();
-
-		T[] Array<T>(string id, MapBlockElementType type) where T : unmanaged
-		{
-			MapBlockDescriptor descriptor = _descriptors[id];
-			if (descriptor.ElementType != type)
-				throw MapPackageFormat.Failure(MapIssueCode.InvalidValue, descriptor.Path, "The block element type is unexpected.");
-			return MapPackageFormat.Decode<T>(_blocks[id], type, descriptor.Shape.ToArray(), descriptor.Path);
-		}
 	}
 }
 
@@ -444,12 +376,7 @@ internal static class MapPackageProbe
 			ZipArchiveEntry entry = archive.GetEntry(MapPackageFormat.ManifestEntry);
 			if (entry == null) return Invalid(MapIssueCode.MissingBlock, MapPackageFormat.ManifestEntry,
 				"The package has no manifest.");
-			byte[] bytes = MapPackageFormat.ReadEntry(entry, GeographyManifest.MaxManifestBytes);
-			ManifestJson json = JsonSerializer.Deserialize<ManifestJson>(bytes, MapPackageFormat.JsonOptions);
-			if (json == null) return Invalid(MapIssueCode.UnknownFormat, MapPackageFormat.ManifestEntry,
-				"The manifest is empty.");
-			GeographyManifest manifest = ManifestJsonMapping.ToManifest(json);
-			manifest.ValidateLayout();
+			var manifest = MapPackageFormat.ReadManifest(entry);
 			return new MapProbeResult(MapProbeStatus.HeaderReadable, manifest.MapId, manifest.Title,
 				manifest.Format, manifest.SchemaVersion, null);
 		}

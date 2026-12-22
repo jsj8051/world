@@ -1,0 +1,7 @@
+region,style,cells,annualTempMaeC,monthlyTempMaeC,annualRainMaeMm,monthlyRainMaeMm
+east,TerrainDriven,52867,3.986,4.245,391.15,43.68
+west,TerrainDriven,24001,3.032,3.593,548.43,53.89
+atlantic,TerrainDriven,3939,3.737,4.180,440.79,50.41
+east,GeographicNormals,52867,2.917,3.363,381.05,40.78
+west,GeographicNormals,24001,2.974,3.351,535.10,52.99
+atlantic,GeographicNormals,3939,2.902,3.281,469.04,46.83

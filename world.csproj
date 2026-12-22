@@ -6,19 +6,12 @@
   <Import Project="core/SimulationSources.props" />
   <ItemGroup>
     <Compile Remove="core/**/*.cs" />
+    <Compile Remove="tools/**/*.cs" />
+    <None Remove="tools/**" />
     <Compile Remove="@(SimulationSource)" MatchOnMetadata="FullPath" MatchOnMetadataOptions="PathLike" />
     <!-- 测试 / 诊断工程放 tests/，整体排除出游戏程序集（见 tests/README.md）。 -->
     <Compile Remove="tests/**/*.cs" />
-    <Compile Include="tests/scenes/MapSampleExport.cs" Condition="'$(Configuration)' == 'Debug'" />
-    <Compile Include="tests/scenes/MapImportCheck.cs" Condition="'$(Configuration)' == 'Debug'" />
-    <Compile Include="tests/scenes/WorldPresentationCheck.cs" Condition="'$(Configuration)' == 'Debug'" />
-    <Compile Include="tests/scenes/MapBrowserLoadCheck.cs" Condition="'$(Configuration)' == 'Debug'" />
-    <Compile Include="tests/scenes/WorldGenerationLoadCheck.cs" Condition="'$(Configuration)' == 'Debug'" />
-    <Compile Include="tests/scenes/GenerationConfigCheck.cs" Condition="'$(Configuration)' == 'Debug'" />
-    <Compile Include="tests/scenes/PageShellCheck.cs" Condition="'$(Configuration)' == 'Debug'" />
-    <Compile Include="tests/scenes/GenerationConfigControllerCheck.cs" Condition="'$(Configuration)' == 'Debug'" />
-    <Compile Include="tests/scenes/MapCatalogControllerCheck.cs" Condition="'$(Configuration)' == 'Debug'" />
-    <Compile Include="tests/scenes/MapBrowserControllerCheck.cs" Condition="'$(Configuration)' == 'Debug'" />
+    <Compile Include="tests/scenes/*.cs" Condition="'$(Configuration)' == 'Debug'" />
     <None Remove="tests/**" />
     <!-- CivSim 整棵闭包移入 scripts/_removed/ 并排除编译（移出而非删除，回归时移回并删掉这两行）。 -->
     <Compile Remove="scripts/_removed/**/*.cs" />
@@ -29,7 +22,6 @@
   </ItemGroup>
   <ItemGroup>
     <!-- 测试工程直测 internal 纯函数；名字与 tests/World.Tests.Local 的程序集名一致。 -->
-    <InternalsVisibleTo Include="World.Tests" />
     <InternalsVisibleTo Include="World.Tests.Local" />
   </ItemGroup>
   <ItemGroup>

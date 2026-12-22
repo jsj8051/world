@@ -8,6 +8,10 @@ namespace World.UI.Components;
 public partial class CellInfoCard : PanelContainer
 {
 	MapSelectionPresenter _presenter;
+	Label _heading;
+	Label _id;
+	Label _primary;
+	HSeparator _divider;
 	Label _body;
 	Label _details;
 	Button _expansionToggle;
@@ -16,32 +20,25 @@ public partial class CellInfoCard : PanelContainer
 
 	public override void _Ready()
 	{
-		var style = new StyleBoxFlat
-		{
-			BgColor = new Color(0.909f, 0.862f, 0.729f),
-			BorderColor = new Color(0.541f, 0.427f, 0.227f),
-		};
-		style.SetBorderWidthAll(1);
-		style.SetCornerRadiusAll(6);
-		style.ContentMarginLeft = 12; style.ContentMarginRight = 12;
-		style.ContentMarginTop = 8; style.ContentMarginBottom = 10;
-		AddThemeStyleboxOverride("panel", style);
-
-		var box = new VBoxContainer { CustomMinimumSize = new Vector2(240, 0) };
-		AddChild(box);
-		var title = new Label { Text = "格子信息" };
-		title.AddThemeColorOverride("font_color", new Color(0.45f, 0.32f, 0.08f));
-		box.AddChild(title);
-		_body = new Label { Name = "CellSummary" };
-		box.AddChild(_body);
-		_details = new Label { Name = "SelectionDetails" };
-		box.AddChild(_details);
-		_expansionToggle = new Button { Name = "ToggleDetails", ToggleMode = true };
+		_heading = GetNode<Label>("%Heading");
+		_id = GetNode<Label>("%CellId");
+		_primary = GetNode<Label>("%Primary");
+		_divider = GetNode<HSeparator>("%Divider");
+		_body = GetNode<Label>("%CellSummary");
+		_details = GetNode<Label>("%SelectionDetails");
+		_expansionToggle = GetNode<Button>("%ToggleDetails");
+		_expandedDetails = GetNode<Label>("%ExpandedDetails");
 		_expansionToggle.Toggled += expanded => _expandedDetails.Visible = expanded;
-		box.AddChild(_expansionToggle);
-		_expandedDetails = new Label { Name = "ExpandedDetails" };
-		box.AddChild(_expandedDetails);
+		MinimumSizeChanged += FitContent;
 		Visible = false;
+	}
+
+	// 切换模式或收起详情时仍保持左下角的锚点和边距。
+	void FitContent()
+	{
+		Vector2 size = GetCombinedMinimumSize();
+		OffsetTop = OffsetBottom - size.Y;
+		OffsetRight = OffsetLeft + size.X;
 	}
 
 	internal void Bind(MapSelectionPresenter presenter)
@@ -76,9 +73,14 @@ public partial class CellInfoCard : PanelContainer
 		bool expandable = !string.IsNullOrEmpty(content.ExpandedDetails);
 		if (_cellId != content.CellId || !expandable) _expansionToggle.SetPressedNoSignal(false);
 		_cellId = content.CellId;
+		_heading.Text = content.Heading;
+		_id.Text = $"#{content.CellId:X}";
+		_primary.Text = content.Primary;
+		_primary.Visible = !string.IsNullOrEmpty(content.Primary);
 		_body.Text = content.Summary;
 		_details.Text = content.Details;
 		_details.Visible = !string.IsNullOrEmpty(content.Details);
+		_divider.Visible = _primary.Visible || _details.Visible || expandable;
 		_expansionToggle.Text = content.ExpansionCaption;
 		_expansionToggle.Visible = expandable;
 		_expandedDetails.Text = content.ExpandedDetails;

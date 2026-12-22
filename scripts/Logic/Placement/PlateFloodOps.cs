@@ -55,7 +55,7 @@ public static class PlateFloodOps
 
 		// 阻力场全局一份（不是每块一份）：每格一个 > 0 的乘性跨越代价；
 		// 层数按采样下限截断，与 ① 的噪声场同一条纪律。
-		double minWavelengthKm = 3.0 * SpatialScale.ForRes(res, n).NeighborCenterKm;
+		double minWavelengthKm = 3.0 * SpatialScale.Of(ball).NeighborCenterKm;
 		int safeOctaves = NoiseSampling.ClampOctaves(octaves, baseWavelengthKm, minWavelengthKm);
 		float[] resistance = BuildResistanceField(dirs, seed, amplitude, baseWavelengthKm, safeOctaves);
 
@@ -124,7 +124,7 @@ public static class PlateFloodOps
 
 	/// <summary>造全球阻力场：每格一个 > 0 的乘性跨越代价（噪声 ∈ [−1,1] ⇒ 阻力恒正）。
 	/// 单位阻力（amplitude ≤ 0）⇒ 纯测地 Voronoi（边界是直线弧）。</summary>
-	static float[] BuildResistanceField(Vector3[] dirs, int seed,
+	static float[] BuildResistanceField(ReadOnlyColumn<Vector3> dirs, int seed,
 		float amplitude, float baseWavelengthKm, int octaves)
 	{
 		var resistance = new float[dirs.Length];
@@ -143,7 +143,7 @@ public static class PlateFloodOps
 	}
 
 	/// <summary>种子点 (θ,φ) 所在格（`LatLngToCell` 映射成 id，再查格表）。</summary>
-	static int SeedCellOf(ulong[] cells, int res, float theta, float phi)
+	static int SeedCellOf(ReadOnlyColumn<ulong> cells, int res, float theta, float phi)
 	{
 		LatLng g = CoordUtil.EulerToLatLng(theta, phi);
 		ulong id = H3.LatLngToCell(g, res);

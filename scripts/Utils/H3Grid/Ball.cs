@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using World.Utils;
 using World.Utils.H3;
@@ -16,31 +17,36 @@ namespace World.H3Grid
 		// 全部 private：构建期写入，之后只读
 		ulong[] _cellIds;
 		Lazy<double[]> _exactAreasKm2;
+		Lazy<NearestCellIndex> _nearestCells;
 		BallVertices _vertices;
 		Vector3[] _cellCenters;                 // 与 _cellIds 一一对应
 		Vector3[] _cellDirs;                    // = 格心归一化，构造期算一次全场共享
-		int[][] _cellNeighbors;
+		ReadOnlyRow<int>[] _cellNeighbors;
 		Dictionary<ulong, int> _cellIdToIndex;
 
-		public ulong[] CellIds => _cellIds;
+		public ReadOnlyColumn<ulong> CellIds { get; private set; }
 		/// <summary>与当前格号顺序一致的 H3 真实面积，仅在物理模块需要时计算一次。</summary>
 		internal ReadOnlySpan<double> ExactCellAreasKm2 => _exactAreasKm2.Value;
 		/// <summary>顶点侧（角）：唯一顶点表 / 坐标 / id 反查。
 		/// 采样器和同分辨率的格面共用这张顶点表。</summary>
 		public BallVertices Vertices => _vertices;
-		public Vector3[] CellCenters => _cellCenters;
-		public Vector3[] CellDirs => _cellDirs;
-		public int[][] CellNeighbors => _cellNeighbors;
+		public ReadOnlyColumn<Vector3> CellCenters { get; private set; }
+		public ReadOnlyColumn<Vector3> CellDirs { get; private set; }
+		public ReadOnlyColumn<ReadOnlyRow<int>> CellNeighbors { get; private set; }
 		public BallGeoIndex Geo { get; private set; }   // CellDirs 的纯函数缓存
+		internal NearestCellIndex NearestCells => _nearestCells.Value;
 		public int Res { get; }
 		public float Radius { get; }   // 格心与顶点同尺度
 
-		public Ball(int res, float radius)
+		public Ball(int res, float radius) : this(res, radius, CancellationToken.None) { }
+
+		internal Ball(int res, float radius, CancellationToken cancellation)
 		{
+			cancellation.ThrowIfCancellationRequested();
 			Res = res;
 			Radius = radius;
 			BuildCellIds(res);
-			BuildGeometry(radius);
+			BuildGeometry(radius, cancellation);
 		}
 
 		/// <summary>
@@ -50,28 +56,32 @@ namespace World.H3Grid
 		/// <exception cref="ArgumentException">格子表为空、含重复或分辨率不符。</exception>
 		/// <example><code>var ball = new Ball(4, 2f, savedCellIds);</code></example>
 		public Ball(int res, float radius, ulong[] cellIds)
-		{
-			if (cellIds == null || cellIds.Length == 0)
-				throw new ArgumentException("格子表不能为空", nameof(cellIds));
-			var unique = new HashSet<ulong>();
-			foreach (ulong id in cellIds)
-				if (!unique.Add(id)) throw new ArgumentException($"格子 {H3.H3ToString(id)} 重复", nameof(cellIds));
+			: this(res, radius, cellIds, CancellationToken.None) { }
 
+		internal Ball(int res, float radius, ReadOnlySpan<ulong> cellIds, CancellationToken cancellation)
+		{
+			cancellation.ThrowIfCancellationRequested();
+			if (cellIds.IsEmpty)
+				throw new ArgumentException("格子表不能为空", nameof(cellIds));
 			Res = res;
 			Radius = radius;
-			_cellIds = (ulong[])cellIds.Clone();
-			BuildGeometry(radius);
+			_cellIds = cellIds.ToArray();
+			BuildGeometry(radius, cancellation);
 		}
 
-		void BuildGeometry(float radius)
+		void BuildGeometry(float radius, CancellationToken cancellation)
 		{
 			_exactAreasKm2 = new Lazy<double[]>(MeasureCellAreas);
-			BuildVertexIds(radius);
-			BuildCellCenters(radius);
-			BuildCellDirs();
 			BuildCellIdToIndex();
-			BuildNeighbors();      // 依赖格 id → 下标字典，必须排在它之后
+			BuildCells(radius, cancellation);
+			CellIds = ReadOnlyColumn.Own(_cellIds);
+			CellCenters = ReadOnlyColumn.Own(_cellCenters);
+			CellDirs = ReadOnlyColumn.Own(_cellDirs);
+			CellNeighbors = ReadOnlyColumn.Own(_cellNeighbors);
+			_vertices = BallVertices.Build(_cellIds, radius, cancellation);
+			cancellation.ThrowIfCancellationRequested();
 			Geo = new BallGeoIndex(this);   // 依赖 CellDirs，排在它之后
+			_nearestCells = new Lazy<NearestCellIndex>(() => new NearestCellIndex(this));
 		}
 
 		double[] MeasureCellAreas()
@@ -94,44 +104,36 @@ namespace World.H3Grid
 		void BuildCellIds(int res) =>
 			_cellIds = H3.GetRes0Cells().SelectMany(b => H3.CellToChildren(b, res)).ToArray();
 
-		// 去重 + 升序排序（保证网格可复现）。
-		void BuildVertexIds(float radius) =>
-			_vertices = new BallVertices(
-				_cellIds.SelectMany(H3.CellToVertexes).Distinct().OrderBy(x => x).ToArray(), radius);
-
-		void BuildCellCenters(float radius) =>
-			_cellCenters = _cellIds
-				.Select(c => CoordUtil.LatLngToSphere(H3.CellToLatLng(c), radius)).ToArray();
-
-		// 格心归一化是热路径（边界法线 / 平流 / 降水纬度带每格都要），而半径是常量 ⇒ 方向永不变化，
-		// 构造期归一一次全场共享（res4 下每步可省 ~2×10⁶ 次 sqrt+除法）。
-		void BuildCellDirs()
+		// 反查表已建完，各批只写各自的格子。邻接按格号排序，导入时仍保留文件中的格序。
+		void BuildCells(float radius, CancellationToken cancellation)
 		{
-			_cellDirs = new Vector3[_cellCenters.Length];
-			for (int i = 0; i < _cellCenters.Length; i++) _cellDirs[i] = _cellCenters[i].Normalized();
+			_cellCenters = new Vector3[_cellIds.Length];
+			_cellDirs = new Vector3[_cellIds.Length];
+			_cellNeighbors = new ReadOnlyRow<int>[_cellIds.Length];
+			BackgroundParallelism.ForRanges(_cellIds.Length, 4096, cancellation, (start, end) =>
+			{
+				var disk = new ulong[7];
+				for (int i = start; i < end; i++)
+				{
+					ulong cell = _cellIds[i];
+					_cellCenters[i] = CoordUtil.LatLngToSphere(H3.CellToLatLng(cell), radius);
+					_cellDirs[i] = _cellCenters[i].Normalized();
+					var ids = H3.ReadSortedNeighbors(cell, disk);
+					var neighbors = new int[ids.Length];
+					for (int j = 0; j < ids.Length; j++) neighbors[j] = _cellIdToIndex[ids[j]];
+					_cellNeighbors[i] = new ReadOnlyRow<int>(neighbors);
+				}
+			});
 		}
 
 		// 格 id → 格下标映射。
-		void BuildCellIdToIndex() =>
-			_cellIdToIndex = _cellIds.Select((id, i) => (id, i)).ToDictionary(t => t.id, t => t.i);
-
-		// H3 不保证 GridDisk 的输出顺序，排序保证确定性。
-		void BuildNeighbors()
+		void BuildCellIdToIndex()
 		{
-			_cellNeighbors = new int[_cellIds.Length][];
+			_cellIdToIndex = new Dictionary<ulong, int>(_cellIds.Length);
 			for (int i = 0; i < _cellIds.Length; i++)
-			{
-				ulong cell = _cellIds[i];
-				_cellNeighbors[i] = H3.GridDisk(cell, 1)
-					.Where(n => n != cell)
-					.OrderBy(n => n)
-					.Select(n => _cellIdToIndex[n])
-					.ToArray();
-			}
+				if (!_cellIdToIndex.TryAdd(_cellIds[i], i))
+					throw new ArgumentException($"格子 {H3.H3ToString(_cellIds[i])} 重复", "cellIds");
 		}
-
-		/// <summary>顶点 id → 顶点数组下标（消费方仍只认 <c>Ball</c>）。</summary>
-		public int VertexIndexOf(ulong vertexId) => _vertices.IndexOf(vertexId);
 
 		public bool TryGetCellIndex(ulong cellId, out int index) => _cellIdToIndex.TryGetValue(cellId, out index);
 

@@ -1,4 +1,5 @@
 using System;
+using System.Runtime.InteropServices;
 using System.Threading;
 using World.Logic;
 
@@ -15,7 +16,7 @@ internal sealed record MapTextureData(int Width, int Height, byte[] Pixels)
 
 	internal static MapTextureData CellColors(MapMode mode, int count, CancellationToken token)
 	{
-		mode.BeginBake(token);
+		token.ThrowIfCancellationRequested();
 		var (width, height) = CellSize(count);
 		var pixels = new byte[width * height * 4];
 		for (int i = 0; i < count; i++)
@@ -30,16 +31,36 @@ internal sealed record MapTextureData(int Width, int Height, byte[] Pixels)
 		}
 		return new MapTextureData(width, height, pixels);
 	}
+
+	internal static MapTextureData ScalarField(ScalarSurfaceRule field, WorldFacts facts, int month, CancellationToken token)
+	{
+		token.ThrowIfCancellationRequested();
+		int count = facts.Ball.CellIds.Length;
+		var (width, height) = CellSize(count);
+		int stride = field.UseLandMask ? 2 : 1;
+		var pixels = new byte[width * height * sizeof(float) * stride];
+		var channels = MemoryMarshal.Cast<byte, float>(pixels);
+		for (int i = 0; i < count; i++)
+		{
+			if ((i & 1023) == 0) token.ThrowIfCancellationRequested();
+			channels[stride * i] = field.LevelAt(facts, i, month);
+			if (field.UseLandMask) channels[stride * i + 1] = facts.FinalLand[i] ? 1f : 0f;
+		}
+		return new MapTextureData(width, height, pixels);
+	}
 }
 
-/// <summary>格心三角网只在首次显示地形时准备。专题图共用分块网格。</summary>
-internal sealed record MapSurfaceData(MapTextureData Texture, int[] TerrainIndices)
+/// <summary>地形和连续标量表面共享同一份格心三角网，离散专题图使用分块网格。</summary>
+internal sealed record MapSurfaceData(MapTextureData Texture, TerrainMeshData[] TerrainParts)
 {
-	internal static MapSurfaceData Prepare(WorldFacts facts, MapMode mode, bool needTopology, CancellationToken token)
+	internal static MapSurfaceData Prepare(MapMode mode, bool needTopology, CancellationToken token)
 	{
-		if (mode is not TerrainMode)
+		var facts = mode.Facts;
+		var scalar = mode.Layers.SurfaceRule as ScalarSurfaceRule;
+		if (scalar == null && mode.Layers.Surface != MapSurfaceLayer.Terrain)
 			return new MapSurfaceData(MapTextureData.CellColors(mode, facts.Ball.CellIds.Length, token), null);
-		var indices = needTopology ? TerrainTopology.Triangulate(facts.Ball, token) : null;
-		return new MapSurfaceData(TerrainFieldTexture.Build(facts, token), indices);
+		var parts = needTopology ? TerrainMeshData.Build(facts.Ball, token) : null;
+		if (scalar == null) return new MapSurfaceData(TerrainFieldTexture.Build(facts, token), parts);
+		return new MapSurfaceData(MapTextureData.ScalarField(scalar, facts, mode.SelectedMonth, token), parts);
 	}
 }

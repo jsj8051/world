@@ -16,13 +16,13 @@ internal static class TerrainTopology
 		for (int i = 0; i < ball.CellNeighbors.Length; i++)
 		{
 			if ((i & 1023) == 0) cancellation.ThrowIfCancellationRequested();
-			int[] neighbors = ball.CellNeighbors[i];
+			var neighbors = ball.CellNeighbors[i];
 			foreach (int j in neighbors)
 			{
 				if (j <= i) continue;
 				foreach (int k in neighbors)
 				{
-					if (k <= j || Array.IndexOf(ball.CellNeighbors[j], k) < 0) continue;
+					if (k <= j || ball.CellNeighbors[j].AsSpan().IndexOf(k) < 0) continue;
 					Vector3 a = ball.CellDirs[i];
 					bool clockwise = (ball.CellDirs[j] - a).Cross(ball.CellDirs[k] - a).Dot(a) < 0;
 					indices[cursor++] = i;

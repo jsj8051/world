@@ -25,13 +25,14 @@ internal static class StaticTerrainAudit
 			timer.Restart();
 			var (plate, terrain) = StaticTerrainGenerator.Generate(ball, spec);
 			timer.Stop();
-			float[] initial = TerrainManager.BuildBaseSurface(ball, spec, plate.Crust, plate.LandBaseDropM).HeightM;
-			var height = terrain.HeightM;
+			float[] initial = BaseSurface.Build(ball, spec.Seed, spec.Terrain, spec.OceanFloor,
+				plate.Facts.Crust, plate.Layout).HeightM;
+			var height = terrain.Geometry.HeightM;
 			for (int i = 0; i < height.Length; i++)
 				if (!float.IsFinite(height[i]) || (initial[i] > 0) != (height[i] > 0)
 					|| (initial[i] <= 0 && initial[i] != height[i]))
 					throw new InvalidDataException($"种子 {seed} 格 {i} 高程无效或海陆、海底发生变化");
-			Console.WriteLine(FormattableString.Invariant($"{seed},{timer.Elapsed.TotalSeconds:F3},{Measure(ball, height)}"));
+			Console.WriteLine(FormattableString.Invariant($"{seed},{timer.Elapsed.TotalSeconds:F3},{Measure(ball, height.ToArray())}"));
 			if (seed == firstSeed && exportPath != null)
 			{
 				using var output = new StreamWriter(exportPath);
@@ -71,7 +72,7 @@ internal static class StaticTerrainAudit
 
 		double Largest(Func<int, bool> matches)
 		{
-			var (id, count) = LandMaskOps.Components(ball, matches);
+			var (id, count) = GridConnectivity.Components(ball, matches);
 			if (count == 0) return 0;
 			var sum = new double[count];
 			for (int i = 0; i < id.Length; i++)

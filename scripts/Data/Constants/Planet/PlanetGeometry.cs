@@ -1,13 +1,12 @@
 namespace World.Data;
 
 /// <summary>
-/// 星球几何标定：渲染球半径的唯一出处（世界生成空间的尺度常数）。
+/// 分别指定渲染空间与物理空间的半径。
 /// </summary>
 public static class PlanetGeometry
 {
 	/// <summary>生产球半径（单位尺度，非 km）= 世界几何的尺度因子（取 2.0）：格几何（顶点 / 格心 / 高亮环）按它铺。</summary>
 	public const float ProductionRadius = 2.0f;
-
-	// 物理半径（km）不在这里：唯一家是 SphericalFbmNoise.WorldRadiusKm，噪声波长与 SpatialScale 都经它换算；
-	// 本类的半径只决定画多大。
+	/// <summary>世界地图使用的物理半径，单位为千米。</summary>
+	public const float PhysicalRadiusKm = World.Utils.CoordUtil.EarthRadiusKm;
 }

@@ -201,9 +201,9 @@ draw.text((RX + 6, 204), "输入：WorldSpec（Params/UI 生成配置下传）�
 stages = [
     ("0 · 板块", "PlatePipeline", ["PlateManager · PlateCrustOps", "PlateBoundaryBuilder", "产出：板块/壳型/边界集"]),
     ("1 · 地形", "TerrainPipeline", ["TerrainManager · LandFieldOps", "HighlandOps · OceanDepthOps", "ErosionOps · RemapOps"]),
-    ("2 · 气候", "ClimatePipeline", ["MonthlyClimate：月温→气压→风→", "水汽→月降水", "OceanCurrentModel：表层洋流"]),
+    ("2 · 气候", "ClimateGeneration", ["分级冷暖与干湿", "冬夏温差 · 雨季", "按需计算风与洋流"]),
     ("3 · 水文", "HydrologyPipeline", ["RiverNetwork · RiverGraph", "BasinGraph · LakeState", "WaterTopology"]),
-    ("4 · 索引", "IndexPipeline", ["FinalSpatialIndex", "nearest / distance / within"]),
+    ("4 · 分类与索引", "KoppenRegions", ["18 类柯本气候", "EnvironmentView", "FinalSpatialIndex"]),
 ]
 stage_y, stage_h, gap = 244, 196, 12
 stage_w = (RW - 4 * gap) / 5
@@ -230,7 +230,7 @@ draw.rounded_rectangle([RX, facts_y, RX + RW, facts_y + 96], radius=12,
 draw.text((RX + 16, facts_y + 12), "WorldFacts —— 一份只读快照，全工程唯一的取数口",
           font=fonts["small"], fill=INK)
 draw.text((RX + 16, facts_y + 40),
-          "网格 Ball · 地形/地表 · 构造/边界 · 气候(温度/气压/风/降水/洋流) · 水文(河网/流域/湖泊/水系) · 空间索引",
+          "网格 Ball · 地形/地表 · 构造/边界 · 分级环境(地貌/海拔/气温/降水/柯本分区) · 水文(河网/流域/湖泊/水系) · 空间索引",
           font=fonts["micro"], fill=MUTED)
 draw.text((RX + 16, facts_y + 64),
           "下游（Render / UI / Application / Final 查询）只读它，不顺着阶段句柄翻中间产物",

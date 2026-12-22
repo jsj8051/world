@@ -3,6 +3,7 @@ using Godot;
 using World.Application.Components;
 using World.Data;
 using World.Data.Generation;
+using World.Utils;
 
 namespace World.UI.Components;
 
@@ -48,7 +49,7 @@ public partial class GenerationConfigEditor : TabContainer
 		_plates.ValueChanged += _ => _controller.NotifyUserEdit();
 		foreach (var option in new[] { _layout, _sea, _relief, _temperature, _season, _rain })
 			option.ItemSelected += _ => _controller.NotifyUserEdit();
-		GetNode<Button>("%RandomSeed").Pressed += () => _seed.Value = GenerationConfigEditorController.RandomSeed();
+		GetNode<Button>("%RandomSeed").Pressed += () => _seed.Value = RandomSeed.Next();
 		_controller.Changed += () => Changed?.Invoke();
 	}
 

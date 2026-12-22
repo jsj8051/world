@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using World.Utils;
 
 namespace World.Data;
 
@@ -13,85 +14,29 @@ namespace World.Data;
 /// </summary>
 public sealed class PlateBoundarySet
 {
-	/// <summary>空表（未建边界时的占位；不参与查询之外的任何计算）。</summary>
-	public static readonly PlateBoundarySet Empty = new(0,
-		Array.Empty<PlateBoundaryEdge>(), Array.Empty<PlateBoundaryPair>(), new[] { 0 }, Array.Empty<int>());
-
 	/// <summary>板块数（板块号 ∈ [0, PlateCount)）。</summary>
 	public int PlateCount { get; }
 
 	/// <summary>全部共享边；按板块对分组，组内连续。</summary>
-	public PlateBoundaryEdge[] Edges { get; }
+	public ReadOnlyColumn<PlateBoundaryEdge> Edges { get; }
 
 	/// <summary>按板块对索引的边界（长度 PlateCount²；下标 = 小板块号 × PlateCount + 大板块号）。</summary>
-	public PlateBoundaryPair[] Pairs { get; }
+	public ReadOnlyColumn<PlateBoundaryPair> Pairs { get; }
 
 	/// <summary>逐格边界边起始下标（长度 = 格数 + 1；CSR 偏移）。</summary>
-	public int[] CellEdgeStart { get; }
+	public ReadOnlyColumn<int> CellEdgeStart { get; }
 
 	/// <summary>逐格边界边下标（长度 = 2 × 边数；每条边被两侧各记一次）。</summary>
-	public int[] CellEdgeIndex { get; }
+	public ReadOnlyColumn<int> CellEdgeIndex { get; }
 
 	internal PlateBoundarySet(int plateCount, PlateBoundaryEdge[] edges, PlateBoundaryPair[] pairs,
 		int[] cellEdgeStart, int[] cellEdgeIndex)
 	{
 		PlateCount = plateCount;
-		Edges = edges;
-		Pairs = pairs;
-		CellEdgeStart = cellEdgeStart;
-		CellEdgeIndex = cellEdgeIndex;
-	}
-
-	/// <summary>
-	/// 用已保存的边界结果装配（导入地图用）：整表原序复制，不重算也不推断板块归属。
-	/// 只校验入参自身可定的长度关系；逐格归属与 CSR 语义由导出侧不变量与快照校验保证。
-	/// </summary>
-	internal static PlateBoundarySet FromSaved(int plateCount, PlateBoundaryEdge[] edges,
-		PlateBoundaryPair[] pairs, int[] cellEdgeStart, int[] cellEdgeIndex)
-	{
-		if (edges == null) throw new ArgumentNullException(nameof(edges));
-		if (pairs == null) throw new ArgumentNullException(nameof(pairs));
-		if (cellEdgeStart == null) throw new ArgumentNullException(nameof(cellEdgeStart));
-		if (cellEdgeIndex == null) throw new ArgumentNullException(nameof(cellEdgeIndex));
-		if (plateCount < 0) throw new ArgumentOutOfRangeException(nameof(plateCount));
-
-		long pairCount = (long)plateCount * plateCount;
-		if (pairs.Length != pairCount)
-			throw new ArgumentException($"板块对表长度 {pairs.Length} ≠ 板块数² {pairCount}", nameof(pairs));
-		if (cellEdgeIndex.Length != 2L * edges.Length)
-			throw new ArgumentException(
-				$"逐格关联表长度 {cellEdgeIndex.Length} ≠ 2×边数 {edges.Length}", nameof(cellEdgeIndex));
-		if (cellEdgeStart.Length == 0)
-			throw new ArgumentException("逐格边起始表至少含一个偏移", nameof(cellEdgeStart));
-
-		return new PlateBoundarySet(plateCount,
-			(PlateBoundaryEdge[])edges.Clone(), (PlateBoundaryPair[])pairs.Clone(),
-			(int[])cellEdgeStart.Clone(), (int[])cellEdgeIndex.Clone());
-	}
-
-	/// <summary>该格是否在板块边界上（至少有一条异板块邻居）。</summary>
-	public bool IsBoundaryCell(int cell) =>
-		(uint)cell < (uint)(CellEdgeStart.Length - 1)
-		&& CellEdgeStart[cell] != CellEdgeStart[cell + 1];
-
-	/// <summary>该格沾到的全部边界边下标（按邻居原序；非边界格返回空）。</summary>
-	public ReadOnlySpan<int> EdgesOfCell(int cell)
-	{
-		if ((uint)cell >= (uint)(CellEdgeStart.Length - 1)) return ReadOnlySpan<int>.Empty;
-		int start = CellEdgeStart[cell];
-		return CellEdgeIndex.AsSpan(start, CellEdgeStart[cell + 1] - start);
-	}
-
-	/// <summary>取一对板块之间的边界。<paramref name="a"/> 与 <paramref name="b"/> 顺序无关；
-	/// 返回值的 <c>RoleA</c> / <c>RoleB</c> 恒按 <c>PlateA</c>（较小号）/ <c>PlateB</c>（较大号）归属。</summary>
-	public bool TryGetPair(int a, int b, out PlateBoundaryPair pair)
-	{
-		pair = default;
-		if (PlateCount < 1 || a == b) return false;
-		if ((uint)a >= (uint)PlateCount || (uint)b >= (uint)PlateCount) return false;
-		int key = (a < b ? a : b) * PlateCount + (a < b ? b : a);
-		pair = Pairs[key];
-		return pair.Exists;
+		Edges = ReadOnlyColumn.Own(edges);
+		Pairs = ReadOnlyColumn.Own(pairs);
+		CellEdgeStart = ReadOnlyColumn.Own(cellEdgeStart);
+		CellEdgeIndex = ReadOnlyColumn.Own(cellEdgeIndex);
 	}
 
 	/// <summary>

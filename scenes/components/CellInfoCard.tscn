@@ -2,5 +2,93 @@
 
 [ext_resource type="Script" path="res://scripts/UI/Components/CellInfoCard.cs" id="1_cellpanel"]
 
+[ext_resource type="Theme" path="res://themes/ui_app.tres" id="2_theme"]
+
+[sub_resource type="StyleBoxFlat" id="body"]
+bg_color = Color(0.953, 0.918, 0.82, 0.985)
+border_width_left = 1
+border_width_top = 1
+border_width_right = 1
+border_width_bottom = 1
+border_color = Color(0.77, 0.607, 0.31, 1)
+corner_radius_top_left = 11
+corner_radius_top_right = 11
+corner_radius_bottom_right = 11
+corner_radius_bottom_left = 11
+shadow_color = Color(0.035, 0.02, 0.008, 0.28)
+shadow_size = 6
+
+[sub_resource type="StyleBoxFlat" id="head"]
+content_margin_left = 16.0
+content_margin_top = 9.0
+content_margin_right = 16.0
+content_margin_bottom = 9.0
+bg_color = Color(0.202, 0.158, 0.112, 1)
+corner_radius_top_left = 10
+corner_radius_top_right = 10
+
+[sub_resource type="StyleBoxLine" id="rule"]
+color = Color(0.61, 0.47, 0.23, 0.45)
+thickness = 1
+
 [node name="CellInfoCard" type="PanelContainer"]
 script = ExtResource("1_cellpanel")
+theme = ExtResource("2_theme")
+theme_override_styles/panel = SubResource("body")
+custom_minimum_size = Vector2(360, 0)
+
+[node name="Stack" type="VBoxContainer" parent="."]
+theme_override_constants/separation = 0
+
+[node name="Header" type="PanelContainer" parent="Stack"]
+theme_override_styles/panel = SubResource("head")
+
+[node name="Row" type="HBoxContainer" parent="Stack/Header"]
+theme_override_constants/separation = 18
+
+[node name="Heading" type="Label" parent="Stack/Header/Row"]
+unique_name_in_owner = true
+size_flags_horizontal = 3
+theme_override_colors/font_color = Color(1, 0.86, 0.54, 1)
+
+[node name="CellId" type="Label" parent="Stack/Header/Row"]
+unique_name_in_owner = true
+theme_override_font_sizes/font_size = 14
+theme_override_colors/font_color = Color(0.88, 0.81, 0.68, 1)
+
+[node name="Inset" type="MarginContainer" parent="Stack"]
+theme_override_constants/margin_left = 16
+theme_override_constants/margin_right = 16
+theme_override_constants/margin_top = 10
+theme_override_constants/margin_bottom = 14
+
+[node name="Content" type="VBoxContainer" parent="Stack/Inset"]
+theme_override_constants/separation = 6
+
+[node name="Primary" type="Label" parent="Stack/Inset/Content"]
+unique_name_in_owner = true
+theme_override_font_sizes/font_size = 25
+theme_override_colors/font_color = Color(0.33, 0.18, 0.063, 1)
+
+[node name="SelectionDetails" type="Label" parent="Stack/Inset/Content"]
+unique_name_in_owner = true
+theme_override_font_sizes/font_size = 17
+
+[node name="ToggleDetails" type="Button" parent="Stack/Inset/Content"]
+unique_name_in_owner = true
+toggle_mode = true
+mouse_default_cursor_shape = 2
+
+[node name="ExpandedDetails" type="Label" parent="Stack/Inset/Content"]
+unique_name_in_owner = true
+theme_override_font_sizes/font_size = 16
+
+[node name="Divider" type="HSeparator" parent="Stack/Inset/Content"]
+unique_name_in_owner = true
+theme_override_styles/separator = SubResource("rule")
+
+[node name="CellSummary" type="Label" parent="Stack/Inset/Content"]
+unique_name_in_owner = true
+theme_override_colors/font_color = Color(0.345, 0.262, 0.167, 1)
+theme_override_font_sizes/font_size = 16
+theme_override_constants/line_spacing = 4

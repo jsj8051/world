@@ -1,44 +1,36 @@
 using Godot;
+using World.Data;
 using World.Logic;
-using World.Utils;
 
 namespace World.Render;
 
 /// <summary>
-/// 球面使用连续地貌，平面导出保留逐格海拔色带。
+/// 球面使用连续地貌，平面导出保留逐格海拔等级。
 /// </summary>
 public sealed class TerrainMode : MapMode
 {
 
-	public TerrainMode(IWorldFactsSource source) : base(source) { }
+	public TerrainMode(IWorldFactsSource source) : base(WorldMapLayers.Terrain, source) { }
 
 
 	public override string Name => "地形";
 
-	public override string ScaleCaption => "自然地貌 · 植被、地势与水深";
-
-	public override Color CellColorAt(int i) => ColorAtElevation(Facts.HeightM[i]);
-
-	internal static Color ColorAtElevation(float heightM) => ColorRamp.RampSampleSmooth(Stops, heightM);
-
-	/// <summary>连续海拔色带（表现层；与判读档解耦），位置覆盖 −11,200…8,500 m。</summary>
-	static readonly ColorRamp.ColorStop[] Stops =
+	public override MapLegend LegendAt(MapZoomLevel zoom)
 	{
-		new(-11200f, new Color(0.02f, 0.05f, 0.18f)),   // 深渊
-		new(-6000f,  new Color(0.03f, 0.10f, 0.30f)),   // 深海
-		new(-3200f,  new Color(0.05f, 0.17f, 0.42f)),   // 深海
-		new(-1060f,  new Color(0.08f, 0.28f, 0.58f)),   // 大洋
-		new(-360f,   new Color(0.13f, 0.42f, 0.68f)),   // 浅海
-		new(-120f,   new Color(0.20f, 0.48f, 0.62f)),   // 岸棚
-		new(-20f,    new Color(0.30f, 0.55f, 0.55f)),   // 岸线浅水
-		new(0f,      new Color(0.62f, 0.56f, 0.38f)),   // 沙滩
-		new(80f,     new Color(0.50f, 0.66f, 0.34f)),   // 低地
-		new(200f,    new Color(0.40f, 0.60f, 0.28f)),   // 平原
-		new(360f,    new Color(0.32f, 0.52f, 0.24f)),   // 平原
-		new(1060f,   new Color(0.58f, 0.58f, 0.26f)),   // 高地：黄绿
-		new(2000f,   new Color(0.60f, 0.46f, 0.22f)),   // 山地：橙棕
-		new(3600f,   new Color(0.54f, 0.38f, 0.18f)),   // 高山：棕
-		new(6000f,   new Color(0.46f, 0.30f, 0.14f)),   // 高山：深棕
-		new(8500f,   new Color(0.36f, 0.22f, 0.10f)),   // 最高峰：最深棕（单调加深，不用白）
-	};
+		var rivers = (RiverLayerRule)Layers.RuleFor(MapOverlay.Rivers);
+		string summary = rivers.MinorTributaries.At(zoom) > 0 ? "局部地貌与细支流"
+			: rivers.RegionalTributaries.At(zoom) > 0 ? "地势起伏与区域河网" : "海陆轮廓与河流干流";
+		return new SymbolLegend(summary, [
+			new("深海", new Color(0.03f, 0.094f, 0.203f)), new("浅海", new Color(0.06f, 0.31f, 0.46f)),
+			new("森林", TerrainSample.Vegetation(BiomeType.TropicalRainforest, 1)),
+			new("草原", TerrainSample.Vegetation(BiomeType.TropicalSavanna, 0.4f)),
+			new("荒漠", TerrainSample.Vegetation(BiomeType.HotDesert, 0)),
+			new("冰雪", TerrainSample.Vegetation(BiomeType.IceCap, 0))]);
+	}
+
+	public override Color CellColorAt(int i)
+	{
+		var cell = Facts.EnvironmentByCell[i];
+		return Facts.Surface[i].Kind == SurfaceKind.Lake ? new Color("397da0") : ElevationMode.Field.Scale.ColorAt((int)cell.Elevation);
+	}
 }

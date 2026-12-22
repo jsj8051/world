@@ -4,7 +4,6 @@ using World.Data;
 using World.Data.Work;
 using World.H3Grid;
 using World.Logic;
-using World.Utils;
 
 namespace World.Application.Loading;
 
@@ -21,15 +20,16 @@ internal sealed class WorldGenerationJob : IWorkSignalSource
 		token.ThrowIfCancellationRequested();
 		try
 		{
+			var plan = new WorldGenerationPlan(spec, StaticTerrainStyle.Regional);
 			long timing = WorldBuildProfile.Start();
 			Signal?.Invoke(WorkSignal.Started("grid", "构建球面网格"));
-			var ball = new Ball(options.Resolution, PlanetGeometry.ProductionRadius);
+			var ball = new Ball(options.Resolution, PlanetGeometry.ProductionRadius, token);
 			WorldBuildProfile.Mark(ref timing, "grid ball");
-			var source = StaticWorldGenerator.Generate(ball, spec, token,
-				StaticTerrainStyle.Regional, StaticClimateStyle.TerrainDriven, Signal);
+			var source = StaticWorldGenerator.Generate(ball, plan, token, Signal);
 			token.ThrowIfCancellationRequested();
 			Signal?.Invoke(WorkSignal.Finished());
-			return new WorldGenerationResult(source, spec.Seed);
+			token.ThrowIfCancellationRequested();
+			return new WorldGenerationResult(source, plan.Settings.Seed);
 		}
 		catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
 		catch (Exception error)

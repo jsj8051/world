@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>World · 代码地图</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#f3f5f7;color:#172e39;font:15px/1.55 system-ui,"Microsoft YaHei",sans-serif}
+header{color:white;background:#123542;padding:24px 4vw}
+main{margin:22px auto;width:92%;max-width:1500px}
+h1,h2,h3,p{margin:0}h1{font-size:23px}h2{font-size:18px}h3{font-size:14px}
+header p{color:#c1dadd;font-size:13px;margin-top:6px}
+nav,.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+button,input,select{font:inherit;color:inherit;background:white;border:1px solid #ced9df;border-radius:7px;padding:7px 11px;max-width:100%}
+button{cursor:pointer;overflow-wrap:anywhere;text-align:left}
+button:hover{background:#eff8fa;border-color:#4a899b}
+button[aria-pressed=true]{background:#08665f;color:white;border-color:#08665f}
+input[type=search]{flex:1;min-width:150px}
+#reach{font-size:14px}
+.workspace{display:grid;grid-template-columns:minmax(260px,28%) minmax(0,1fr);gap:18px;margin-top:18px}
+aside,article{background:white;border:1px solid #dbe3e6;padding:16px;border-radius:12px;min-width:0}
+aside{align-self:start}article{overflow-wrap:anywhere}
+#list{max-height:62vh;overflow-y:auto;margin-top:12px}
+.item{width:100%;display:flex;gap:10px;align-items:center;justify-content:space-between;background:transparent;border-color:transparent;padding:8px;font-size:14px}
+.item span{min-width:0}.item small{white-space:nowrap;font-variant-numeric:tabular-nums}
+#list .item[aria-current=true]{background:#ddf1ed;color:#075b53;font-weight:600}
+small,.hint{font-size:13px;color:#516870}
+.hint{margin-top:10px}
+.focus{background:#eaf5f3;border-left:4px solid #0e7e73;border-radius:5px;padding:16px}
+.focus p{margin-top:5px}
+.columns{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin:18px 0}
+.columns section{min-width:0}
+section h3,summary{padding:8px 0;border-bottom:1px solid #e1e8eb;color:#295975}
+summary{cursor:pointer}details{margin-top:12px}
+#links{margin-top:14px}
+#links button{font-size:13px}
+#tag{margin:10px 0 0}
+#filter{width:100%;margin-top:10px}
+@media(max-width:820px){.workspace{grid-template-columns:1fr}#list{max-height:210px}}
+@media(max-width:540px){.columns{grid-template-columns:1fr}aside,article{padding:12px}}
+</style>
+<header><h1>World　代码地图</h1><p id="stats"></p></header>
+<main>
+<nav id="tabs" aria-label="查看范围"></nav>
+<div class="workspace">
+<aside>
+<div class="row"><input type="search" id="query" aria-label="查找节点" placeholder="搜索目录、文件、方法"></div>
+<label id="reach" hidden><input id="outside" type="checkbox"> 从 UI 和 Runtime 无法到达</label>
+<select id="filter" aria-label="方法筛选">
+<option value="all">全部方法 · 按分支估值排序</option>
+<option value="hot">分支估值 ≥ 15</option>
+<option value="unused">未见生产或测试引用</option>
+<option value="test">仅见测试引用</option>
+</select>
+<p id="tag" class="hint"></p>
+<div id="list"></div>
+</aside>
+<article>
+<div class="focus" aria-live="polite"><h2 id="title"></h2><p id="detail"></p></div>
+<div class="row" id="links"></div>
+<p id="note" class="hint"></p>
+<div class="columns"><section id="left"></section><section id="right"></section></div>
+<div id="extra"></div>
+</article>
+</div>
+<p class="hint">静态图只含生产代码的显式引用。接口派发、反射、引擎回调和外部调用可能未显示。缺少引用的成员需要人工复核。</p>
+</main>
+<script>
+const report = /*REPORT_DATA*/;
+const {files,methods,trace,fileEdges,methodEdges}=report;
+const $=id=>document.getElementById(id);
+const steps=trace?.steps || [];
+const folder=i=>files[i].path.split('/')[1];
+const folders=[...new Set(files.map((_,i)=>folder(i)))].sort();
+const layer=i=>folders.indexOf(folder(i));
+const labels={
+    folder:folders,
+    file:files.map(f=>f.path.split('/').pop()),
+    method:methods.map(m=>m.name),
+    step:steps.map((s,i)=>String(i+1).padStart(2,'0')+' · '+s.output)
+};
+const modes={folder:'目录依赖',file:'文件引用',method:'方法与复杂度'};
+if(steps.length)modes.step='生成记录';
+const counts=new Map();
+for(const [a,b] of fileEdges){
+    if(layer(a)===layer(b))continue;
+    const key=[layer(a),layer(b)].join(',');
+    counts.set(key,(counts.get(key)||0)+1);
+}
+const edges={
+    folder:Array.from(counts,([key,n])=>[...key.split(',').map(Number),n]),
+    file:fileEdges,method:methodEdges,
+    step:steps.flatMap((s,i)=>s.inputs.map(input=>[steps.findIndex(t=>t.output===input.split('=').pop()),i]))
+};
+const ids=kind=>labels[kind].map((_,i)=>i);
+const ranking=ids('method').sort((a,b)=>methods[b].branches-methods[a].branches);
+const fileUses=files.map(()=>0);
+const targets=files.map(()=>[]);
+for(const [a,b] of fileEdges){
+    fileUses[b]++;
+    targets[a].push(b);
+}
+const reachable=new Set(ids('file').filter(i=>['UI','Runtime'].includes(folder(i))));
+for(const source of reachable)for(const next of targets[source])reachable.add(next);
+const defaults={folder:Math.max(0,folders.indexOf('Application')),file:fileUses.indexOf(Math.max(...fileUses)),method:ranking[0],step:steps.length-1};
+let kind,id;
+function text(tag,value){
+    const node=document.createElement(tag);
+    node.textContent=value;
+    return node;
+}
+function button(label,action){
+    const btn=text('button',label);
+    btn.onclick=action;
+    return btn;
+}
+function openNode(mode,i){
+    location.hash=mode+'/'+i;
+}
+function item(mode,i,metric=''){
+    const btn=button('',()=>openNode(mode,i));
+    btn.className='item';
+    btn.append(text('span',labels[mode][i]),text('small',metric));
+    return btn;
+}
+function matches(i){
+    const m=methods[i];
+    switch($('filter').value){
+        case 'hot':return m.branches>=15;
+        case 'unused':return m.reviewable&&!m.referenced&&!m.tests.length;
+        case 'test':return m.reviewable&&!m.referenced&&m.tests.length>0;
+        default:return true;
+    }
+}
+function renderList(){
+    const q=$('query').value.toLowerCase().trim();
+    const rows=kind==='method'?ranking.filter(matches):ids(kind);
+    const items=[];
+    for(const i of rows){
+        if(kind==='file'&&$('outside').checked&&reachable.has(i))continue;
+        const path=kind==='file'?files[i].path:kind==='method'?files[methods[i].file].path:'';
+        if(!(labels[kind][i]+' '+path).toLowerCase().includes(q))continue;
+        const metric=kind==='method'?methods[i].branches:kind==='file'?fileUses[i]+' 引用':
+            kind==='folder'?files.filter((_,j)=>layer(j)===i).length+' 文件':steps[i].status;
+        const btn=item(kind,i,metric);
+        if(i===id)btn.setAttribute('aria-current','true');
+        items.push(btn);
+    }
+    $('list').replaceChildren(...items);
+    $('tag').textContent=items.length+' 项'+(items.length?'':' · 请更换关键词或筛选条件');
+}
+function group(side,title,rows){
+    const box=$(side);
+    box.replaceChildren(text('h3',title+'　'+rows.length));
+    if(!rows.length)box.append(text('small','无直接记录'));
+    for(const [n,count] of rows)box.append(item(kind,n,count?'× '+count:''));
+}
+function more(title,nodes,expand=false){
+    if(!nodes.length)return;
+    const box=document.createElement('details');
+    box.open=expand;
+    box.append(text('summary',title+'　'+nodes.length),...nodes);
+    $('extra').append(box);
+}
+function render(){
+    $('title').textContent=labels[kind][id];
+    $('extra').replaceChildren();
+    $('links').replaceChildren();
+    const link=(label,mode,n)=>$('links').append(button(label,()=>openNode(mode,n)));
+    const incoming=[],outgoing=[];
+    for(const [a,b,w] of edges[kind]){
+        if(b===id)incoming.push([a,w]);
+        if(a===id)outgoing.push([b,w]);
+    }
+    const data=kind==='step';
+    group('left',data?'直接输入 →':'引用方 →',incoming);
+    group('right',data?'→ 使用该结果':'→ 引用目标',outgoing);
+    let detail,note;
+    if(kind==='folder'){
+        const groupFiles=ids('file').filter(i=>layer(i)===id).sort((a,b)=>fileUses[b]-fileUses[a]);
+        const hot=ranking.filter(i=>layer(methods[i].file)===id && methods[i].branches>=15);
+        detail=groupFiles.length+' 个文件　'+groupFiles.reduce((n,i)=>n+files[i].lines,0)+' 物理行　'+hot.length+' 个高分支方法';
+        note='箭头表示目录依赖，数量为跨目录的有向文件对数。';
+        more('分支估值 ≥ 15',hot.map(i=>item('method',i,methods[i].branches)),true);
+        more('目录文件',groupFiles.map(i=>item('file',i,fileUses[i]+' 引用')));
+    }else if(data){
+        const s=steps[id];
+        detail=trace.preset+' · H3 res'+trace.resolution+' · 种子 '+trace.seed+' · '+s.status+' · '+s.reason;
+        if(s.milliseconds!=null)detail+=' · '+s.milliseconds.toFixed(2)+' ms';
+        note='规则 '+s.rule+'。箭头表示记录中的数据流向，编号为本次执行顺序。';
+        const run=methods.findIndex(m=>m.name.startsWith('GeographyFlow.Run'));
+        if(run>=0)link('查看调度方法','method',run);
+        more('输入端口与来源',s.inputs.map(v=>text('p',v)),true);
+    }else{
+        const m=kind==='method'?methods[id]:null;
+        const index=m?m.file:id;
+        const file=files[index];
+        detail=file.path+(m?':'+m.line+' · '+m.access+' · 分支估值 '+m.branches:' · '+file.lines+' 物理行')+' · '+file.project;
+        note=m?'分支估值包含循环、条件、短路和空合并等。方法组算作引用，局部函数与匿名函数并入外层方法。':
+            '箭头指向依赖文件。测试与诊断的引用单独列出。';
+        if(!reachable.has(index))note+=' 从 UI 和 Runtime 出发，未找到通往此文件的静态路径。';
+        if(m?.reviewable&&!m.referenced)note+=m.tests.length?' 仅见测试或诊断引用。':' 未见显式引用。';
+        if(m)link('查看文件','file',index);
+        link(folder(index),'folder',layer(index));
+        const same=ranking.filter(i=>methods[i].file===index);
+        more('文件内方法',same.map(i=>item('method',i,methods[i].branches)),!m);
+        more('测试与诊断引用',(m||file).tests.map(v=>text('p',v)));
+    }
+    $('detail').textContent=detail;
+    $('note').textContent=note;
+}
+function route(){
+    const [mode,number]=location.hash.slice(1).split('/');
+    const next=Object.hasOwn(modes,mode)?mode:'folder';
+    const changed=kind!==next;
+    kind=next;
+    id=Number.isInteger(+number)&&labels[kind][+number]!==undefined?+number:defaults[kind];
+    if(changed){$('query').value='';$('filter').value='all'}
+    $('filter').hidden=kind!=='method';
+    $('reach').hidden=kind!=='file';
+    $('tabs').replaceChildren(...Object.entries(modes).map(([key,label])=>{
+        const btn=button(label,()=>openNode(key,defaults[key]));
+        btn.setAttribute('aria-pressed',key===kind);
+        return btn;
+    }));
+    renderList();
+    render();
+}
+$('stats').textContent='Debug　·　'+files.length+' 个生产文件　·　'+methods.length+' 个方法　·　'+
+    fileEdges.length+' 对文件引用　·　'+new Date(report.created).toLocaleString();
+$('query').oninput=renderList;
+$('filter').onchange=renderList;
+$('outside').onchange=renderList;
+window.onhashchange=route;
+route();
+</script>
+</html>

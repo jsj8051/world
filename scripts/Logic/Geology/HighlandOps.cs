@@ -1,6 +1,5 @@
 using System;
-using System.Collections.Generic;
-using System.Threading.Tasks;
+using System.Linq;
 using Godot;                 // 仅 Vector3 结构体（纯值类型）；测试宿主可用
 using World.Data;
 using World.H3Grid;
@@ -18,7 +17,7 @@ namespace World.Logic;
 /// 故削毛刺不改峰高目标。高原底座是独立一层且沿海岸收掉，末步交 <see cref="ErosionOps"/> 细化 + 虚拟侵蚀。
 /// 本类只产构造高度，陆面噪声基底与“多深入大陆”的大尺度值由 <see cref="LandFieldOps"/> 给。
 /// </summary>
-public static class HighlandOps
+internal static class HighlandOps
 {
 	// 噪声尺度（形状常量）：物理旋钮进 TerrainSpec，纹理尺度留在这里（与 OceanDepthOps 同分工）。
 	const float OldWavelengthKm = 8091f;
@@ -33,7 +32,7 @@ public static class HighlandOps
 	const int ShieldOctaves = 4;
 	const float BeltWarpWavelengthKm = 2070f;
 	const int BeltWarpOctaves = 2;
-	const float BranchWavelengthKm = 847f;
+	internal const float BranchWavelengthKm = 847f;
 	const int BranchOctaves = 2;
 
 	// 「冒头门」的分位（只在陆壳格上取）：低分位开始出现、高分位完全出现。
@@ -52,59 +51,35 @@ public static class HighlandOps
 
 	/// <summary>结果。<c>MountainM</c>：山带 + 老山 + 丘陵 + 裂谷肩（≥ 0）；<c>PlateauM</c>：高原底座（≥ 0）；
 	/// <c>SubsidenceM</c>：裂谷轴部沉降（≥ 0，侵蚀后单独扣除）。三场只在陆壳格上有意义。</summary>
-	public readonly struct Field
-	{
-		public readonly float[] MountainM;
-		public readonly float[] PlateauM;
-		public readonly float[] SubsidenceM;
-
-		internal Field(float[] mountainM, float[] plateauM, float[] subsidenceM)
-		{
-			MountainM = mountainM;
-			PlateauM = plateauM;
-			SubsidenceM = subsidenceM;
-		}
-	}
+	internal readonly record struct Field(float[] MountainM, float[] PlateauM, float[] SubsidenceM);
 
 	/// <summary>构建陆壳高地场；洋壳格不参与。</summary>
 	/// <param name="tectonic">逐通道构造影响场（与地图同一份）。</param>
-	public static Field Build(Ball ball, int seed, TerrainSpec spec, bool[] continental,
-		float[] landHeight, float[] inland, PlateBoundarySet boundaries,
-		PlateBoundaryFields boundary, TectonicInfluenceSet tectonic)
-		=> Build(ball, seed, spec, continental, landHeight, inland, boundaries, boundary, tectonic, null);
-
 	internal static Field Build(Ball ball, int seed, TerrainSpec spec, bool[] continental,
-		float[] landHeight, float[] inland, PlateBoundarySet boundaries,
-		PlateBoundaryFields boundary, TectonicInfluenceSet tectonic, float? seaLevelM)
+		float[] height, float[] inland, PlateFacts plate, TectonicInfluenceSet tectonic)
 	{
-		if (ball == null) throw new ArgumentNullException(nameof(ball));
-		if (spec == null) throw new ArgumentNullException(nameof(spec));
-		if (continental == null) throw new ArgumentNullException(nameof(continental));
-		if (landHeight == null) throw new ArgumentNullException(nameof(landHeight));
-		if (inland == null) throw new ArgumentNullException(nameof(inland));
-		if (boundaries == null) throw new ArgumentNullException(nameof(boundaries));
-		if (boundary == null) throw new ArgumentNullException(nameof(boundary));
-		if (tectonic == null) throw new ArgumentNullException(nameof(tectonic));
-
 		int n = ball.CellDirs.Length;
-		var dirs = ball.CellDirs;
-		float seaM = seaLevelM ?? spec.SeaLevelM;
-
-		// 汇聚距离 / 强度 / 角色：全部由通道影响场现算
-		(float[] convKm, float[] convStrength, BoundaryRole[] role) =
-			ConvergenceFields(n, boundaries, boundary, tectonic);
-
-		// 张裂带：ContinentalRift 通道（合成时用来压低抬升）
-		TectonicInfluenceField rift = tectonic.Get(TectonicChannel.ContinentalRift);
+		var cells = Enumerable.Range(0, n).Where(i => continental[i]).ToArray();
+		var samples = new QuantileSample(cells.Length);
+		float scale = ElevationScale.From(spec);
+		float seaM = spec.SeaLevelM / scale;
+		double spacing = SpatialScale.Of(ball).NeighborCenterKm;
+		var rift = tectonic.Get(TectonicChannel.ContinentalRift);
+		TectonicInfluenceField[] convergence =
+		[
+			tectonic.Get(TectonicChannel.ContinentalCollision),
+			tectonic.Get(TectonicChannel.ContinentalArc),
+			tectonic.Get(TectonicChannel.Subduction),
+		];
 
 		var ridge = new SphericalFbmNoise(
 			SeedDerivation.Derive(seed, SeedDerivation.Terrain_Ridge), spec.MountainRidgeWavelengthKm,
 			NoiseSampling.ClampRidgedOctaves(spec.MountainRidgeOctaves, spec.MountainRidgeWavelengthKm,
-				SpatialScale.Of(ball).NeighborCenterKm));
+				spacing));
 		var branch = new SphericalFbmNoise(
 			SeedDerivation.Derive(seed, SeedDerivation.Terrain_RidgeBranch), BranchWavelengthKm,
 			NoiseSampling.ClampRidgedOctaves(BranchOctaves, BranchWavelengthKm,
-				SpatialScale.Of(ball).NeighborCenterKm));
+				spacing));
 		var oldRange = new SphericalFbmNoise(
 			SeedDerivation.Derive(seed, SeedDerivation.Terrain_OldRange), OldWavelengthKm, OldOctaves);
 		var hills = new SphericalFbmNoise(
@@ -118,240 +93,151 @@ public static class HighlandOps
 		var beltWarp = new SphericalFbmNoise(
 			SeedDerivation.Derive(seed, SeedDerivation.Terrain_BeltWarp), BeltWarpWavelengthKm,
 			NoiseSampling.ClampOctaves(BeltWarpOctaves, BeltWarpWavelengthKm,
-				3.0 * SpatialScale.Of(ball).NeighborCenterKm));
+				3.0 * spacing));
 
-		// 取原始噪声：冒头门要按各自的分布定阈值，故先存原始值、再折权重
-		var uplift = new float[n];   // 山带抬升（相对值，归一在平滑之后）
-		var oldRaw = new float[n];     // 老山脊（ridged）
-		var hillsRaw = new float[n];
-		var alongRaw = new float[n];   // 高原沿走向
-		var shieldRaw = new float[n];  // 盾状台地
-		var beltOffset = new float[n]; // 横向偏移（km）
-		float beltWarpKm = Math.Clamp(spec.MountainBeltWarpKm, 0f, 282f);
-		Parallel.For(0, n, i =>
+		// 采样和分位仅涉及陆壳，局部下标 k 始终按格号升序排列。
+		var oldRaw = new float[cells.Length];
+		var hillsRaw = new float[cells.Length];
+		var alongRaw = new float[cells.Length];
+		var shieldRaw = new float[cells.Length];
+		BackgroundParallelism.ForEachIndex(cells.Length, k =>
 		{
-			if (!continental[i]) return;
-			Vector3 dir = dirs[i];
-			oldRaw[i] = oldRange.SampleRidged(dir);
-			hillsRaw[i] = hills.Sample(dir);
-			alongRaw[i] = along.Sample(dir);
-			// 腹地与区域隆起共同决定盾状台地选址。分别截断后相乘会让两个高值区
-			// 恰好错开的大陆失去大部分台地，海面以下的陆架也不应参与选址。
-			shieldRaw[i] = inland[i] + shield.Sample(dir);
-			beltOffset[i] = beltWarpKm * beltWarp.Sample(dir);
+			int cell = cells[k];
+			var dir = ball.CellDirs[cell];
+			oldRaw[k] = oldRange.SampleRidged(dir);
+			hillsRaw[k] = hills.Sample(dir);
+			alongRaw[k] = along.Sample(dir);
+			shieldRaw[k] = inland[cell] + shield.Sample(dir);
 		});
+		var oldQ = Range(oldRaw, OldQtyLow, OldQtyHigh);
+		var hillsQ = Range(hillsRaw, HillsQtyLow, HillsQtyHigh);
+		var alongQ = Range(alongRaw, AlongQtyLow, AlongQtyHigh);
+		// 盾状台地的抬升阈值只看海平面以上的陆壳。
+		var exposed = Enumerable.Range(0, cells.Length).Where(k => height[cells[k]] / scale > seaM).ToArray();
+		samples.Collect(shieldRaw, exposed, limit: QuantileSampleCap);
+		var shieldQ = samples.Range(ShieldQtyLow, ShieldQtyHigh);
 
-		float[] oldQ = Quantiles(n, oldRaw, i => continental[i], OldQtyLow, OldQtyHigh);
-		float[] hillsQ = Quantiles(n, hillsRaw, i => continental[i], HillsQtyLow, HillsQtyHigh);
-		float[] alongQ = Quantiles(n, alongRaw, i => continental[i], AlongQtyLow, AlongQtyHigh);
-		float[] shieldQ = Quantiles(n, shieldRaw, i => continental[i] && landHeight[i] > seaM,
-			ShieldQtyLow, ShieldQtyHigh);
-
-		// 就地把原始噪声折成权重场：本节之后这些数组（含 oldRaw / hillsRaw 别名）一律按权重读。
-		var oldWeight = oldRaw;        // 老山门 × 丘陵门：这一带本来就有起伏
-		var hillsWeight = hillsRaw;
-		Parallel.For(0, n, i =>
-		{
-			if (!continental[i]) return;
-			float oldGate = MathOps.Smoothstep(oldQ[0], oldQ[1], oldRaw[i]);
-			float hillsValue = hillsRaw[i];
-			oldWeight[i] = oldGate * MathOps.Smoothstep(hillsQ[0], hillsQ[1], hillsValue + 0.3f);
-			hillsWeight[i] = MathOps.Smoothstep(hillsQ[0], hillsQ[1], hillsValue);
-			alongRaw[i] = MathOps.Smoothstep(alongQ[0], alongQ[1], alongRaw[i]);
-			shieldRaw[i] = MathOps.Smoothstep(shieldQ[0], shieldQ[1], shieldRaw[i]);
-		});
-
-		// 山带（相对值，归一在平滑之后）
-		Parallel.For(0, n, i =>
-		{
-			if (!continental[i]) return;
-			BoundaryRole r = role[i];
-			if (r == BoundaryRole.None) return;
-			float cdRaw = convKm[i];
-			if (cdRaw < 0f) return;
-			float cs = convStrength[i];
-			if (!(cs > 0f)) return;
-
-			float asymmetry = Math.Clamp(spec.MountainAsymmetry, 0f, 0.45f);
-			float skewPower = 1.6f - 0.4f * (asymmetry / 0.45f);
-
-			float coef, bandKm, centerKm;
-			switch (r)
-			{
-				case BoundaryRole.Lower:
-					coef = spec.MountainLowerCoef;
-					bandKm = spec.MountainUpperBandKm + spec.MountainBandConvSpreadKm * cs;
-					centerKm = 0f;
-					break;
-				case BoundaryRole.Arc:
-					coef = spec.MountainArcCoef;
-					bandKm = spec.MountainArcBandKm;
-					centerKm = spec.MountainArcInlandKm;
-					break;
-				case BoundaryRole.Slab:
-					coef = spec.MountainSlabCoef;
-					bandKm = spec.MountainSlabBandKm;
-					centerKm = 0f;
-					break;
-				default:   // Upper
-					coef = spec.MountainUpperCoef;
-					bandKm = spec.MountainUpperBandKm + spec.MountainBandConvSpreadKm * cs;
-					centerKm = 0f;
-					break;
-			}
-
-			// 山带走向弯曲：只偏移 Upper / Lower / Arc 的距离；Slab 仍用原距离。
-			float cd = r == BoundaryRole.Slab ? cdRaw : MathF.Max(0f, cdRaw + beltOffset[i]);
-
-			// 山脊骨架：ridged 的零等值面成脊，脊距 ≥3 格（再细就混叠）；次级脊（847 km / 2 层）
-			// 把主脊打散成有分支的山系，并让带宽有鼓包 / 收窄。
-			float ridgeFloor = Math.Clamp(spec.MountainRidgeFloor, 0f, 1f);
-			float sharpness = Math.Clamp(spec.MountainRidgeSharpness, 1f, 3f);
-			float skeleton = ridge.SampleRidged(dirs[i]);
-			float branchSkel = branch.SampleRidged(dirs[i]);
-			bandKm *= 0.85f + 0.30f * branchSkel;
-			float mod = ridgeFloor
-				+ (1f - ridgeFloor) * MathF.Pow(skeleton, sharpness) * (0.60f + 0.40f * branchSkel);
-			uplift[i] = coef * spec.MountainPeakM * cs
-				* BandProfile(cd, centerKm, bandKm, asymmetry, skewPower) * mod;
-		});
-
-		// 平滑在归一之前 ⇒ 削毛刺不改峰高目标
-		FieldBlurOps.Blur(ball, uplift, spec.MountainSmoothWeight, 1);
-
-		// 归一：第 99.7 百分位 → MountainPeakM
-		float[] refQ = Quantiles(n, uplift, i => continental[i] && uplift[i] > 0f, 0.997);
-		float gain = refQ[0] > 0f ? spec.MountainPeakM / refQ[0] : 0f;
-
-		// 合成：山带（已归一）+ 老山 + 丘陵，再被张裂带压低；高原底座另走一条
-		var mountain = new float[n];
+		var uplift = new float[n];
 		var plateau = new float[n];
-		var subsidence = new float[n];
-		Parallel.For(0, n, i =>
+		float warpKm = Math.Clamp(spec.MountainBeltWarpKm, 0f, 282f);
+		BackgroundParallelism.ForEachIndex(cells.Length, k =>
 		{
-			if (!continental[i]) return;
-			Vector3 dir = dirs[i];
-			BoundaryRole r = role[i];
-			float cs = convStrength[i];
-			float cd = convKm[i] < 0f
-				? float.MaxValue
-				: (r == BoundaryRole.Slab ? convKm[i] : MathF.Max(0f, convKm[i] + beltOffset[i]));
+			int cell = cells[k];
+			var dir = ball.CellDirs[cell];
+			var (role, distance, strength) = NearestConvergence(cell, convergence, plate);
+			if (role is not (BoundaryRole.None or BoundaryRole.Slab))
+				distance = MathF.Max(0f, distance + warpKm * beltWarp.Sample(dir));
+			if (strength > 0f)
+				uplift[cell] = BeltHeightM(spec, role, distance, strength, ridge.SampleRidged(dir), branch.SampleRidged(dir));
 
-			float u = uplift[i] * gain;
-			u += spec.OldMountainHeightM * oldWeight[i]
-				+ spec.HillsHeightM * hillsWeight[i];
-
-			bool hasRift = rift.SourceIndex.Length == n && rift.SourceIndex[i] >= 0;
-			float riftDist = hasRift ? rift.DistanceKm[i] : float.MaxValue;
-			float riftStrength = hasRift
-				? TectonicSourceOps.StrengthAt(rift, i, boundary.EdgeMotion)
-				: 0f;
-			float riftBand = hasRift ? MathOps.GaussianBand(riftDist, 0f, spec.RiftBandKm) : 0f;
-			float riftCore = hasRift
-				? MathOps.GaussianBand(riftDist, 0f, spec.RiftBandKm * 0.55f) : 0f;
-			float riftShoulder = hasRift
-				? MathOps.GaussianBand(riftDist, spec.RiftBandKm, spec.RiftBandKm * 0.6f) : 0f;
-			float suppress = 1f - spec.RiftSuppressStrength * riftStrength * riftBand;
-			mountain[i] = u * suppress + spec.RiftShoulderHeightM * riftStrength * riftShoulder;
-			subsidence[i] = spec.RiftDepthM * riftStrength * riftCore;
-
-			// 高原底座：上盘（Upper / Arc）在汇聚够强时背后的一大片平坦高地
-			float pb = 0f;
-			if ((r == BoundaryRole.Upper || r == BoundaryRole.Arc) && cs > spec.PlateauConvMin)
+			float platform = 0f;
+			if (role is BoundaryRole.Upper or BoundaryRole.Arc && strength > spec.PlateauConvMin)
 			{
-				float reachKm = (r == BoundaryRole.Upper ? spec.PlateauUpperReachKm : spec.PlateauArcReachKm)
-					+ spec.PlateauReachSpreadKm * (0.5f + 0.5f * reach.Sample(dir));
-				float inBand = MathOps.Smoothstep(0f, spec.PlateauInnerRampKm, cd)
-					* (1f - MathOps.Smoothstep(reachKm, reachKm + spec.PlateauOuterRampKm, cd));
-				pb = (r == BoundaryRole.Upper ? spec.PlateauUpperHeightM : spec.PlateauArcHeightM)
-					* MathOps.Smoothstep(spec.PlateauConvMin, spec.PlateauConvFull, cs)
-					* inBand * alongRaw[i];
+				float alongWeight = MathOps.Smoothstep(alongQ.Low, alongQ.High, alongRaw[k]);
+				platform = PlateauHeightM(spec, role, distance, strength, reach.Sample(dir)) * alongWeight;
 			}
-			pb += spec.PlateauShieldHeightM * shieldRaw[i];
-			plateau[i] = pb * MathOps.Smoothstep(0f, spec.PlateauCoastFadeM, landHeight[i] - seaM);
+			platform += spec.PlateauShieldHeightM * MathOps.Smoothstep(shieldQ.Low, shieldQ.High, shieldRaw[k]);
+			plateau[cell] = platform * MathOps.Smoothstep(0f, spec.PlateauCoastFadeM, height[cell] / scale - seaM);
 		});
 
-		// 山体细化 + 虚拟侵蚀：光滑的一堵墙 → 脊谷相间的山系
-		mountain = ErosionOps.Build(ball, seed, spec, continental, mountain);
+		// 先平滑再按 P99.7 归一，削去毛刺后仍保持目标峰高。
+		// 只写陆壳，洋壳仍为零，避免平滑越过壳型边界后改变侵蚀入口的坡度。
+		var relief = new float[n];
+		BackgroundParallelism.ForEachIndex(cells.Length, k =>
+		{
+			int cell = cells[k];
+			relief[cell] = FieldBlurOps.Blend(uplift, cell, ball.CellNeighbors[cell], spec.MountainSmoothWeight);
+		});
+		samples.Collect(relief, cells, positiveOnly: true, limit: QuantileSampleCap);
+		float reference = samples.At(0.997);
+		float gain = reference > 0f ? spec.MountainPeakM / reference : 0f;
+		var subsidence = new float[n];
+		BackgroundParallelism.ForEachIndex(cells.Length, k =>
+		{
+			int cell = cells[k];
+			float oldWeight = MathOps.Smoothstep(oldQ.Low, oldQ.High, oldRaw[k])
+				* MathOps.Smoothstep(hillsQ.Low, hillsQ.High, hillsRaw[k] + 0.3f);
+			float hillWeight = MathOps.Smoothstep(hillsQ.Low, hillsQ.High, hillsRaw[k]);
+			float background = spec.OldMountainHeightM * oldWeight + spec.HillsHeightM * hillWeight;
+			relief[cell] = relief[cell] * gain + background;
+			if (rift.SourceIndex.Length == 0 || rift.SourceIndex[cell] < 0) return;
 
+			float distance = rift.DistanceKm[cell];
+			float strength = TectonicSourceOps.StrengthAt(rift, cell, plate.Boundary.EdgeMotion);
+			float band = MathOps.GaussianBand(distance, 0f, spec.RiftBandKm);
+			float core = MathOps.GaussianBand(distance, 0f, spec.RiftBandKm * 0.55f);
+			float shoulder = MathOps.GaussianBand(distance, spec.RiftBandKm, spec.RiftBandKm * 0.6f);
+			float suppress = 1f - spec.RiftSuppressStrength * strength * band;
+			relief[cell] = relief[cell] * suppress + spec.RiftShoulderHeightM * strength * shoulder;
+			subsidence[cell] = spec.RiftDepthM * strength * core;
+		});
+
+		var mountain = ErosionOps.Build(ball, seed, spec, continental, relief);
 		FieldBlurOps.Blur(ball, plateau, FieldBlurOps.NeighborMeanWeight, spec.PlateauSmoothPasses);
-
 		return new Field(mountain, plateau, subsidence);
+
+		(float Low, float High) Range(float[] field, double low, double high)
+		{
+			samples.Collect(field, QuantileSampleCap);
+			return samples.Range(low, high);
+		}
 	}
 
-	/// <summary>从三个汇聚通道里取最近的一个，并由通道 + 逐边侧角色定角色；无通道 = None / −1 / 0。</summary>
-	static (float[] km, float[] strength, BoundaryRole[] role) ConvergenceFields(int n,
-		PlateBoundarySet boundaries, PlateBoundaryFields boundary, TectonicInfluenceSet tectonic)
+	// 等距时优先陆陆碰撞，再取陆缘弧和俯冲带。仅在找到最近通道后才读取边界角色。
+	static (BoundaryRole Role, float DistanceKm, float Strength) NearestConvergence(int cell,
+		TectonicInfluenceField[] fields, PlateFacts plate)
 	{
-		var km = new float[n];
-		Array.Fill(km, -1f);
-		var strength = new float[n];
-		var role = new BoundaryRole[n];
-		TectonicChannel[] channels =
+		TectonicInfluenceField nearest = null;
+		float distance = float.MaxValue;
+		foreach (var field in fields)
 		{
-			TectonicChannel.ContinentalCollision,
-			TectonicChannel.ContinentalArc,
-			TectonicChannel.Subduction,
+			if (field.SourceIndex.Length == 0 || field.SourceIndex[cell] < 0 || field.DistanceKm[cell] >= distance) continue;
+			nearest = field;
+			distance = field.DistanceKm[cell];
+		}
+		if (nearest == null) return (BoundaryRole.None, 0f, 0f);
+		var source = nearest.Sources[nearest.SourceIndex[cell]];
+		int edge = source.EdgeIndex;
+		var side = source.SideCell == plate.Boundaries.Edges[edge].CellA
+			? plate.Boundary.EdgeRoleA[edge] : plate.Boundary.EdgeRoleB[edge];
+		var role = nearest.Channel switch
+		{
+			TectonicChannel.ContinentalArc => BoundaryRole.Arc,
+			TectonicChannel.Subduction => BoundaryRole.Slab,
+			_ => side == BoundarySideRole.Underthrusting ? BoundaryRole.Lower : BoundaryRole.Upper,
 		};
-
-		for (int i = 0; i < n; i++)
-		{
-			float bestKm = float.MaxValue;
-			float bestStrength = 0f;
-			BoundaryRole bestRole = BoundaryRole.None;
-			foreach (TectonicChannel channel in channels)
-			{
-				TectonicInfluenceField field = tectonic.Get(channel);
-				if (field.SourceIndex.Length != n) continue;
-				int s = field.SourceIndex[i];
-				if (s < 0 || field.DistanceKm[i] >= bestKm) continue;
-
-				TectonicSource source = field.Sources[s];
-				PlateBoundaryEdge edge = boundaries.Edges[source.EdgeIndex];
-				BoundarySideRole side = source.SideCell == edge.CellA
-					? boundary.EdgeRoleA[source.EdgeIndex]
-					: boundary.EdgeRoleB[source.EdgeIndex];
-				bestRole = channel switch
-				{
-					TectonicChannel.ContinentalCollision =>
-						side == BoundarySideRole.Underthrusting ? BoundaryRole.Lower : BoundaryRole.Upper,
-					TectonicChannel.ContinentalArc => BoundaryRole.Arc,
-					TectonicChannel.Subduction => BoundaryRole.Slab,
-					_ => BoundaryRole.None,
-				};
-				bestKm = field.DistanceKm[i];
-				bestStrength = TectonicSourceOps.StrengthAt(field, i, boundary.EdgeMotion);
-			}
-			role[i] = bestRole;
-			if (bestRole == BoundaryRole.None) continue;
-			km[i] = bestKm;
-			strength[i] = bestStrength;
-		}
-		return (km, strength, role);
+		return (role, distance, TectonicSourceOps.StrengthAt(nearest, cell, plate.Boundary.EdgeMotion));
 	}
 
-	/// <summary>逐格场在指定格集上的分位阈值。格集超过 <see cref="QuantileSampleCap"/> 时按
-	/// <c>步长 = ceil(格集大小 / 上限)</c> 在全集上抽样（样本数 ≤ 上限），不做全量排序。</summary>
-	static float[] Quantiles(int n, float[] field, Func<int, bool> keep, params double[] quantiles)
+	static float BeltHeightM(TerrainSpec spec, BoundaryRole role, float distance, float strength,
+		float ridge, float branch)
 	{
-		var result = new float[quantiles.Length];
-		int count = 0;
-		for (int i = 0; i < n; i++) if (keep(i)) count++;
-		if (count == 0) return result;
-
-		int stride = Math.Max(1, (count + QuantileSampleCap - 1) / QuantileSampleCap);
-		var samples = new List<float>(Math.Min(count, QuantileSampleCap) + 1);
-		int seen = 0;
-		for (int i = 0; i < n && samples.Count < QuantileSampleCap; i++)
+		float collisionWidth = spec.MountainUpperBandKm + spec.MountainBandConvSpreadKm * strength;
+		var (coefficient, width, center) = role switch
 		{
-			if (!keep(i)) continue;
-			if (seen++ % stride != 0) continue;
-			samples.Add(field[i]);
-		}
-		samples.Sort();
-		for (int k = 0; k < quantiles.Length; k++)
-			result[k] = MathOps.QuantileSorted(samples, quantiles[k]);
-		return result;
+			BoundaryRole.Lower => (spec.MountainLowerCoef, collisionWidth, 0f),
+			BoundaryRole.Arc => (spec.MountainArcCoef, spec.MountainArcBandKm, spec.MountainArcInlandKm),
+			BoundaryRole.Slab => (spec.MountainSlabCoef, spec.MountainSlabBandKm, 0f),
+			_ => (spec.MountainUpperCoef, collisionWidth, 0f),
+		};
+		float asymmetry = Math.Clamp(spec.MountainAsymmetry, 0f, 0.45f);
+		float skewPower = 1.6f - 0.4f * (asymmetry / 0.45f);
+		float floor = Math.Clamp(spec.MountainRidgeFloor, 0f, 1f);
+		float sharpness = Math.Clamp(spec.MountainRidgeSharpness, 1f, 3f);
+		width *= 0.85f + 0.30f * branch;
+		float modulation = floor + (1f - floor) * MathF.Pow(ridge, sharpness) * (0.60f + 0.40f * branch);
+		return coefficient * spec.MountainPeakM * strength
+			* BandProfile(distance, center, width, asymmetry, skewPower) * modulation;
+	}
+
+	static float PlateauHeightM(TerrainSpec spec, BoundaryRole role, float distance, float strength, float reachNoise)
+	{
+		float reach = (role == BoundaryRole.Upper ? spec.PlateauUpperReachKm : spec.PlateauArcReachKm)
+			+ spec.PlateauReachSpreadKm * (0.5f + 0.5f * reachNoise);
+		float band = MathOps.Smoothstep(0f, spec.PlateauInnerRampKm, distance)
+			* (1f - MathOps.Smoothstep(reach, reach + spec.PlateauOuterRampKm, distance));
+		return (role == BoundaryRole.Upper ? spec.PlateauUpperHeightM : spec.PlateauArcHeightM)
+			* MathOps.Smoothstep(spec.PlateauConvMin, spec.PlateauConvFull, strength) * band;
 	}
 
 	/// <summary>山带剖面。<paramref name="center"/> &gt; 0（陆×洋山链）⇒ 双侧不同宽：海侧 <c>w(1−a)</c> 陡、

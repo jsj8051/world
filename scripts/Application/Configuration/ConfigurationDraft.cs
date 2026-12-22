@@ -1,52 +1,39 @@
 using System;
+using World.Data.Configuration;
 
 namespace World.Application.Configuration;
 
-internal interface IConfigurationStrategy<TConfig> where TConfig : class
+/// <summary>编辑、应用与重置各自保持独立副本。重置草稿不影响已应用值。</summary>
+internal sealed class ConfigurationDraft<TConfig> where TConfig : ProfileSettings, new()
 {
-	TConfig CreateDefault();
-	TConfig Copy(TConfig config);
-	void Validate(TConfig config);
-	bool AreEqual(TConfig left, TConfig right);
-}
-
-/// <summary>策略驱动的配置草稿与已应用状态；持有值副本，不泄漏可变引用。</summary>
-internal sealed class ConfigurationDraft<TConfig> where TConfig : class
-{
-	readonly IConfigurationStrategy<TConfig> _strategy;
-	TConfig _draft;
+	TConfig _draft = new();
 	TConfig _applied;
 
-	internal ConfigurationDraft(IConfigurationStrategy<TConfig> strategy)
+	internal ConfigurationDraft() => Apply();
+
+	internal TConfig Draft => _draft with { };
+	internal TConfig Applied => _applied with { };
+	internal bool HasUnappliedChanges => _draft != _applied;
+
+	internal void Edit(TConfig config)
 	{
-		_strategy = strategy ?? throw new ArgumentNullException(nameof(strategy));
-		_draft = CopyValidated(_strategy.CreateDefault());
-		_applied = _strategy.Copy(_draft);
+		ArgumentNullException.ThrowIfNull(config);
+		config.Validate();
+		_draft = config with { };
 	}
 
-	internal TConfig Draft => _strategy.Copy(_draft);
-	internal TConfig Applied => _strategy.Copy(_applied);
-	internal bool HasUnappliedChanges => !_strategy.AreEqual(_draft, _applied);
+	internal void Apply()
+	{
+		_draft.Validate();
+		_applied = Draft;
+	}
 
-	internal void Edit(TConfig config) => _draft = CopyValidated(config);
-
-	internal void Apply() => _applied = CopyValidated(_draft);
-
-	internal void SetDraft(TConfig config) => _draft = CopyValidated(config);
-
-	internal void ResetDraft() => _draft = CopyValidated(_strategy.CreateDefault());
+	internal void ResetDraft() => Edit(new TConfig());
 
 	internal TConfig GetApplied()
 	{
 		if (HasUnappliedChanges)
 			throw new InvalidOperationException("存在未应用的修改，请先点击应用。");
-		return _strategy.Copy(_applied);
-	}
-
-	TConfig CopyValidated(TConfig config)
-	{
-		if (config == null) throw new ArgumentNullException(nameof(config));
-		_strategy.Validate(config);
-		return _strategy.Copy(config);
+		return Applied;
 	}
 }

@@ -142,6 +142,8 @@ internal sealed class QueryIndexSnapshot
 		for (int i = 0; i < n; i++) hasRiver |= riverMask[i];
 		for (int i = 0; i < n; i++)
 		{
+			MapStructure.Require(NearestLandmassDistHops[i] == terrain.FinalDistToLand[i],
+				"queryIndex.nearestLandmassDistHops", "Land distance must match terrain.finalDistToLand.", index: i);
 			ValidatePair(NearestLandmassId[i], NearestLandmassDistHops[i], terrain.FinalLandmassCount,
 				terrain.FinalLandmassCount != 0, n, "queryIndex.nearestLandmass", i);
 			ValidatePair(NearestRiverCell[i], NearestRiverDistHops[i], n, hasRiver, n, "queryIndex.nearestRiver", i);

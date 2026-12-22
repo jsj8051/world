@@ -7,7 +7,6 @@ public enum WorkSignalKind
 {
 	StageStarted,
 	UnitCompleted,
-	StageCompleted,
 	JobCompleted,
 	JobFailed,
 }
@@ -21,9 +20,6 @@ public readonly record struct WorkSignal(
 
 	public static WorkSignal Unit(string stageId, string stage, long done, long total)
 		=> new(WorkSignalKind.UnitCompleted, stageId, stage, done, total, "");
-
-	public static WorkSignal StageFinished(string stageId, string stage)
-		=> new(WorkSignalKind.StageCompleted, stageId, stage, 1, 1, "");
 
 	public static WorkSignal Finished()
 		=> new(WorkSignalKind.JobCompleted, "", "完成", 0, 0, "");

@@ -2,20 +2,17 @@ using World.Logic;
 
 namespace World.Render;
 
-internal sealed partial class CurrentFlowOverlay : FlowParticleOverlay, IMapLayer
+internal sealed partial class CurrentFlowOverlay : FlowParticleOverlay
 {
-	protected override float CycleU => 0.22f;
-	protected override float CometRate => 0.55f;
-	protected override string LogTag => "[FLOW]";
-	protected override float LutDutyBase => 0.46f;
-	protected override float LutDutyStep => 0.04f;
-	protected override float LutPowerBase => 1.15f;
-	protected override float LutPowerStep => 0.15f;
-	protected override float LutTailAmplitude => 0.62f;
+	internal CurrentFlowOverlay(FlowWorkspaceCache workspaces) : base(workspaces, cacheSlots: 1, cacheMiB: 32) { }
 
-	public void SetContext(WorldFacts facts, MapMode mode)
+	protected override string MaterialPath => "res://shaders/ocean_current_flow.tres";
+
+	public override MapOverlay Overlay => MapOverlay.OceanCurrent;
+
+	protected override void SetFlow(WorldFacts facts, MapMode mode, bool enabled)
 	{
-		if (facts == null || mode is not OceanCurrentMode { ShowParticles: true }) { HideFlow(); return; }
-		RequestFlow(facts, default, token => new CurrentLineBuilder(facts, token).Build());
+		if (!enabled || facts == null) { HideFlow(facts); return; }
+		RequestFlow(facts, default, token => new CurrentLineBuilder(facts, token));
 	}
 }

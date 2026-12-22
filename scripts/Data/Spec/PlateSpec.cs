@@ -1,7 +1,7 @@
 namespace World.Data;
 
 /// <summary>
-/// 板块阶段配置：可变参数实例，参数管理器持有唯一一份；属性初值 = 出厂档，须与正库
+/// 板块阶段配置：属性初值 = 出厂档，须与正库
 /// <c>res/params/world_params.json</c> 同值。
 /// 只含板块划分（数量 / 速度 / 边界扰动）与壳型占比；哪里是陆、哪里是海不由本表决定——
 /// 陆壳铺陆面高度，海岸线由 ① 阶段的高度定。
@@ -32,6 +32,5 @@ public sealed class PlateSpec
 	/// 陆壳的格由 ① 阶段铺陆面高度 ⇒ 陆地长在陆壳上。出厂值 0.38。</summary>
 	public float ContinentalRatio { get; set; } = 0.38f;
 
-	/// <summary>复制全部公开可写属性到 <paramref name="target"/>（不动实例身份）。</summary>
-	public void CopyTo(PlateSpec target) => SpecCopy.CopyProperties(this, target);
+	internal PlateSpec Copy() => (PlateSpec)MemberwiseClone();
 }

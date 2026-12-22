@@ -16,29 +16,15 @@ public static class TectonicInfluenceOps
 	internal const double WorldSearchRadiusKm = 4000;
 	static readonly int ChannelCount = Enum.GetValues<TectonicChannel>().Length;
 
-	/// <param name="edgeMotion">逐边法向相对速率（与 <c>boundaries.Edges</c> 同序）。</param>
-	/// <param name="capKm">搜索截断半径（km）：超出即停，够不到的格 <c>SourceIndex = −1</c>、距离 = <paramref name="capKm"/>。</param>
-	public static TectonicInfluenceSet Build(Ball ball, PlateBoundarySet boundaries, Plate[] plates,
-		CrustField crust, int[] plateOfCell, float[] edgeMotion, double capKm, PlateBoundaryFields classified = null,
-		IReadOnlyList<CrustType> surfaceTypes = null)
+	internal static TectonicInfluenceSet Build(Ball ball, PlateFacts plate)
 	{
-		if (ball == null) throw new ArgumentNullException(nameof(ball));
-		if (crust == null) throw new ArgumentNullException(nameof(crust));
-		if (plateOfCell == null) throw new ArgumentNullException(nameof(plateOfCell));
-
-		int n = ball.CellDirs.Length;
-		if (plateOfCell.Length != n)
-			throw new ArgumentException($"板块号长度 {plateOfCell.Length} ≠ 格数 {n}", nameof(plateOfCell));
-		if (crust.Type.Length != n)
-			throw new ArgumentException($"壳型长度 {crust.Type.Length} ≠ 格数 {n}", nameof(crust));
-		surfaceTypes ??= crust.Type;
-		if (surfaceTypes.Count != n)
-			throw new ArgumentException($"表层壳型长度 {surfaceTypes.Count} ≠ 格数 {n}", nameof(surfaceTypes));
-
-		TectonicSource[] sources = TectonicSourceOps.Build(boundaries, plates, crust, edgeMotion, classified);
+		var plateOfCell = plate.PlateOfCell;
+		var crust = plate.Crust.Type;
+		if (plateOfCell.Length != ball.CellIds.Length || crust.Length != ball.CellIds.Length)
+			throw new ArgumentException("板块和壳型必须与网格等长", nameof(plate));
 
 		var perChannel = new List<TectonicSource>[ChannelCount];
-		foreach (TectonicSource source in sources)
+		foreach (var source in TectonicSourceOps.Enumerate(plate.Boundaries, plate.Crust, plate.Boundary))
 		{
 			int c = (int)source.Channel;
 			(perChannel[c] ??= new List<TectonicSource>()).Add(source);
@@ -49,7 +35,7 @@ public static class TectonicInfluenceOps
 		{
 			var channel = (TectonicChannel)c;
 			List<TectonicSource> list = perChannel[c];
-			if (list == null || list.Count == 0)
+			if (list == null)
 			{
 				fields[c] = TectonicInfluenceField.Empty(channel);
 				continue;
@@ -57,13 +43,14 @@ public static class TectonicInfluenceOps
 
 			var seeds = new DistanceFieldOps.Seed[list.Count];
 			for (int i = 0; i < list.Count; i++)
-				seeds[i] = new DistanceFieldOps.Seed(list[i].SideCell, i, 0.0);
+				seeds[i] = new DistanceFieldOps.Seed(list[i].SideCell, i);
 
-			DistanceFieldOps.SeedField field = DistanceFieldOps.BuildSeeds(ball, seeds, capKm,
-				(i, j) => plateOfCell[j] == plateOfCell[i] && surfaceTypes[j] == surfaceTypes[i]);
-			fields[c] = new TectonicInfluenceField(channel, list.ToArray(), field.DistKm, field.SeedId);
+			DistanceFieldOps.SeedField field = DistanceFieldOps.BuildSeeds(ball, seeds, WorldSearchRadiusKm,
+				(i, j) => plateOfCell[j] == plateOfCell[i] && crust[j] == crust[i]);
+			fields[c] = new TectonicInfluenceField(channel, ReadOnlyColumn.Own(list.ToArray()),
+				ReadOnlyColumn.Own(field.DistKm), ReadOnlyColumn.Own(field.SeedId));
 		}
 
-		return new TectonicInfluenceSet(fields);
+		return new TectonicInfluenceSet(fields, plate.Boundaries);
 	}
 }

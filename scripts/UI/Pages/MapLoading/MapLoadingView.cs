@@ -16,10 +16,8 @@ public partial class MapLoadingView : CanvasLayer
 	WorldGenerationFlow _generation;
 	IMapBrowseFlow _browse;
 	Func<ImportedWorldFactsSource, Node> _importSucceeded;
-	Func<string, Node> _importFailed;
+	Func<string, Node> _onFailed;
 	string _importPath;
-	bool _generationMode;
-	bool _importMode;
 
 	internal static MapLoadingView Create()
 		=> GD.Load<PackedScene>("res://scenes/pages/MapLoading/MapLoadingPage.tscn").Instantiate<MapLoadingView>();
@@ -29,7 +27,7 @@ public partial class MapLoadingView : CanvasLayer
 		ArgumentNullException.ThrowIfNull(generation);
 		var page = Create();
 		page._generation = generation;
-		page._generationMode = true;
+		page._onFailed = message => GenerationConfigView.Create(message);
 		return page;
 	}
 
@@ -46,8 +44,7 @@ public partial class MapLoadingView : CanvasLayer
 		page._browse = browse;
 		page._importPath = path;
 		page._importSucceeded = onSucceeded ?? throw new ArgumentNullException(nameof(onSucceeded));
-		page._importFailed = onFailed ?? throw new ArgumentNullException(nameof(onFailed));
-		page._importMode = true;
+		page._onFailed = onFailed ?? throw new ArgumentNullException(nameof(onFailed));
 		return page;
 	}
 
@@ -55,144 +52,97 @@ public partial class MapLoadingView : CanvasLayer
 	{
 		_status = GetNode<Label>("%Status");
 		_progress = GetNode<LoadProgressBar>("%Progress");
-		if (_importMode)
+		SetProcess(_browse != null || _generation != null);
+		try
 		{
-			try { BeginImport(); }
-			catch (Exception error) { FailImport(error.Message); }
-			return;
-		}
-		if (_generationMode)
-		{
-			try { BeginGeneration(); }
-			catch (Exception error)
+			if (_browse != null)
 			{
-				_generation?.Dispose();
-				_generation = null;
-				SceneReplacement.Replace(this, GenerationConfigView.Create(error.Message));
+				BeginProgress("读取地图", "读取地图存档");
+				_browse.Start(_importPath);
+			}
+			else if (_generation != null)
+			{
+				BeginProgress("地理地图生成", "正在生成地理地图");
+				_generation.Start();
 			}
 		}
+		catch (Exception error) { Fail(error.Message); }
 	}
 
 	internal void Begin()
 	{
-		_generationMode = false;
-		_importMode = false;
 		_status.Text = "正在加载地图";
 		_status.Show();
 		_progress.Hide();
 	}
 
-	void BeginGeneration()
-	{
-		_status.Hide();
-		_progress.Init(100, "地理地图生成");
-		ShowProgress(0, "正在生成地理地图");
-		_generation.Start();
-		SetProcess(true);
-	}
+	internal void BeginAssembly() => BeginProgress("装配地图", "准备地图画面");
 
-	internal void BeginAssembly()
+	void BeginProgress(string title, string stage)
 	{
 		_status.Hide();
-		_progress.Init(100, "装配地图");
-		ShowProgress(0, "准备地图画面");
-	}
-
-	void BeginImport()
-	{
-		_status.Hide();
-		_progress.Init(100, "读取地图");
-		ShowProgress(0, "读取地图存档");
-		_browse.Start(_importPath);
-		SetProcess(true);
+		_progress.Init(100, title);
+		ShowProgress(0, stage);
 	}
 
 	public override void _Process(double delta)
 	{
-		if (_importMode)
-		{
-			TickImport();
-			return;
-		}
-		if (!_generationMode || _generation == null) return;
 		try
 		{
-			WorldGenerationOutcome outcome = _generation.Poll();
-			if (outcome.State == WorldGenerationState.Running)
-			{
-				string stage = null;
-				while (_generation.TryReadProgress(out WorkSignal signal))
-					if (signal.Kind == WorkSignalKind.StageStarted) stage = signal.Stage;
-				if (stage != null) ShowProgress(0, stage);
-				return;
-			}
-			_generation.Dispose();
-			_generation = null;
-			_generationMode = false;
-			if (outcome.State == WorldGenerationState.Succeeded)
-			{
-				SceneReplacement.Replace(this, GeneratedMapView.Create(outcome.Result));
-				return;
-			}
-			SceneReplacement.Replace(this, GenerationConfigView.Create(outcome.Failure?.Message ?? "地图生成已取消。"));
+			if (_browse != null) TickImport();
+			else if (_generation != null) TickGeneration();
 		}
-		catch (Exception error)
+		catch (Exception error) { Fail(error.Message); }
+	}
+
+	void TickGeneration()
+	{
+		var outcome = _generation.Poll();
+		if (outcome.State == LoadState.Running)
 		{
-			_generation?.Dispose();
-			_generation = null;
-			SceneReplacement.Replace(this, GenerationConfigView.Create(error.Message));
+			string stage = null;
+			while (_generation.TryReadProgress(out WorkSignal signal))
+				if (signal.Kind == WorkSignalKind.StageStarted) stage = signal.Stage;
+			if (stage != null) ShowProgress(0, stage);
+			return;
 		}
+		if (outcome.State == LoadState.Succeeded)
+			Finish(GeneratedMapView.Create(outcome.Result));
+		else Fail(outcome.Failure?.Message ?? "地图生成已取消。");
 	}
 
 	void TickImport()
 	{
-		try
+		var outcome = _browse.Poll();
+		while (_browse.TryReadProgress(out WorkSignal signal))
 		{
-			BrowseOutcome outcome = _browse.Poll();
-			while (_browse.TryReadProgress(out WorkSignal signal))
-			{
-				if (signal.Kind == WorkSignalKind.JobCompleted) continue;
-				int percent = signal.StageId == MapBrowseJob.FactsStage
-					? 70 + ScaledPercent(signal, 25)
-					: ScaledPercent(signal, 70);
-				ShowProgress(Math.Min(percent, 95), signal.Stage);
-			}
-			if (outcome.State == BrowseState.Running) return;
-
-			_browse.Dispose();
-			_browse = null;
-			_importMode = false;
-			if (outcome.State == BrowseState.Failed)
-			{
-				FailImport(outcome.Failure.Message);
-				return;
-			}
-			if (outcome.State == BrowseState.Abandoned)
-			{
-				FailImport("地图加载已取消。");
-				return;
-			}
-			SceneReplacement.Replace(this, _importSucceeded(outcome.Source));
+			if (signal.Kind == WorkSignalKind.JobCompleted) continue;
+			int percent = signal.StageId == MapBrowseJob.FactsStage
+				? 70 + ScaledPercent(signal, 25)
+				: ScaledPercent(signal, 70);
+			ShowProgress(Math.Min(percent, 95), signal.Stage);
 		}
-		catch (Exception error)
-		{
-			_browse?.Dispose();
-			_browse = null;
-			_importMode = false;
-			FailImport(error.Message);
-		}
+		if (outcome.State == LoadState.Running) return;
+		if (outcome.State == LoadState.Succeeded)
+			Finish(_importSucceeded(outcome.Result));
+		else Fail(outcome.Failure?.Message ?? "地图加载已取消。");
 	}
 
-	void FailImport(string message)
+	void Fail(string message) => Finish(_onFailed(message));
+
+	void Finish(Node next)
 	{
-		_importMode = false;
-		SceneReplacement.Replace(this, _importFailed(message));
+		SetProcess(false);
+		ReleaseOperation();
+		SceneReplacement.Replace(this, next);
 	}
 
 	static int ScaledPercent(WorkSignal signal, int scale)
 		=> signal.Total > 0 ? (int)Math.Min(scale, signal.Done * scale / signal.Total) : 0;
 
-	public override void _ExitTree()
+	public override void _ExitTree() => ReleaseOperation();
+
+	void ReleaseOperation()
 	{
 		_generation?.Dispose();
 		_generation = null;

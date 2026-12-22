@@ -1,0 +1,17 @@
+run,repeat,layout,seed,terrainElapsedMs,terrainCpuMs,allocatedMiB,landmasses
+before,1,Earthlike,42,2772.1,3843.75,191.9,32
+before,1,Pangea,7,2316.9,3437.50,175.9,26
+before,1,Archipelago,123,2336.4,3000.00,187.2,25
+before,1,ManyContinents,501405,2568.3,3046.88,189.7,30
+after,1,Earthlike,42,2472.2,3687.50,195.3,60
+after,1,Pangea,7,2462.3,3390.62,179.8,50
+after,1,Archipelago,123,2279.9,3312.50,190.5,48
+after,1,ManyContinents,501405,2244.3,3578.12,193.9,70
+after,2,Earthlike,42,2270.0,3609.38,195.3,60
+after,2,Pangea,7,2068.2,3468.75,179.8,50
+after,2,Archipelago,123,2148.1,3015.62,190.5,48
+after,2,ManyContinents,501405,2373.5,3296.88,193.9,70
+before,2,Earthlike,42,2198.1,3796.88,192.0,32
+before,2,Pangea,7,2312.5,3484.38,175.9,26
+before,2,Archipelago,123,2426.0,3671.88,187.2,25
+before,2,ManyContinents,501405,2413.9,3562.50,189.7,30

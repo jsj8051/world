@@ -1,45 +1,48 @@
+using System.Threading;
 using World.Data;
 using World.H3Grid;
 
 namespace World.Logic;
 
-/// <summary>
-/// ① 地形阶段：高度合成 + 世界事实派生；编排层，实现全在 <see cref="TerrainManager"/>。
-/// <para><c>HeightM</c> = 逐格最终海拔（米），全链单一事实源：海陆由高度定，不由壳型直接定。
-/// <c>FinalLand</c> / 陆块 / 海岸距离是同一次产出的世界事实，下游只读这些，不看生成依据。</para>
-/// </summary>
-public sealed class TerrainPipeline
+/// <summary>合成候选地表，再以确定的河谷和岸线生成最终地形。</summary>
+internal static class TerrainPipeline
 {
-	readonly TerrainManager _impl = new();
+	internal static (TerrainCandidate Candidate, TectonicInfluenceSet Tectonic) ComposeCandidate(Ball ball, GeneratedPlates generated, int seed,
+		TerrainSpec terrain, OceanFloorSpec oceanFloor, SurfaceShaping shaping, CancellationToken cancellation)
+	{
+		var plate = generated.Facts;
+		if (plate.Grid != ball)
+			throw new System.ArgumentException("板块与候选地表的网格不一致", nameof(generated));
+		var (height, continental, inland) = BaseSurface.Build(ball, seed, terrain,
+			oceanFloor, plate.Crust, generated.Layout);
+		cancellation.ThrowIfCancellationRequested();
+		var tectonic = TectonicInfluenceOps.Build(ball, plate);
+		cancellation.ThrowIfCancellationRequested();
 
-	/// <summary>逐格最终海拔（米；渲染 / 信息卡 / 下游阶段的唯一来源）。</summary>
-	public float[] HeightM => _impl.HeightM;
+		// 造山算子使用基准米，原始地表与对外发布的地表使用最终米。
+		float scale = ElevationScale.From(terrain);
+		float sea = terrain.SeaLevelM;
+		height = shaping.Coast(ball, seed, height, sea, scale, generated.Layout, plate.Crust);
+		cancellation.ThrowIfCancellationRequested();
+		var highlands = HighlandOps.Build(ball, seed, terrain, continental,
+			height, inland, plate, tectonic);
+		cancellation.ThrowIfCancellationRequested();
+		var (regions, surface) = TerrainRegions.Generate(ball, height, highlands, sea, scale, seed);
+		surface = shaping.Relief(ball, surface, highlands, seed, terrain);
+		cancellation.ThrowIfCancellationRequested();
+		return (new TerrainCandidate(ball, sea, surface, regions), tectonic);
+	}
 
-	/// <summary>最终陆海掩码（<c>HeightM &gt; SeaLevelM</c>；与渲染逐格一致）。</summary>
-	public bool[] FinalLand => _impl.FinalLand;
-	/// <summary>陆占比 ∈[0,1]（格 + 6 邻居陆占比；海岸过渡的连续辅助量）。</summary>
-	public float[] FinalLandFraction => _impl.FinalLandFraction;
-	/// <summary>陆块归属（陆海掩码连通分量；海格 = −1）。</summary>
-	public int[] FinalLandmassId => _impl.FinalLandmassId;
-	public int FinalLandmassCount => _impl.FinalLandmassCount;
-	/// <summary>陆格离海跳数（海格 = 0）。</summary>
-	public int[] FinalDistToCoast => _impl.FinalDistToCoast;
-	/// <summary>海格离岸跳数（陆格 = 0）。</summary>
-	public int[] FinalDistToLand => _impl.FinalDistToLand;
-	/// <summary>本阶段的构造影响场（地形与地图共用）。</summary>
-	public TectonicInfluenceSet Tectonic => _impl.Tectonic;
-
-	internal void SetSurface(Ball ball, float[] height, float seaLevelM, TectonicInfluenceSet tectonic)
-		=> _impl.SetSurface(ball, height, seaLevelM, tectonic);
-
-	/// <summary>导入地图：直接装配已保存的最终地形事实（不跑地形生成）。</summary>
-	internal void LoadSaved(float[] heightM, bool[] finalLand, float[] finalLandFraction,
-		int[] finalLandmassId, int finalLandmassCount, int[] finalDistToCoast, int[] finalDistToLand,
-		TectonicInfluenceSet tectonic)
-		=> _impl.LoadSaved(heightM, finalLand, finalLandFraction, finalLandmassId, finalLandmassCount,
-			finalDistToCoast, finalDistToLand, tectonic);
-
-	internal static TectonicInfluenceSet BuildTectonicInfluence(Ball ball, PlatePipeline plate)
-		=> TectonicInfluenceOps.Build(ball, plate.Boundaries, plate.Plates, plate.Crust,
-			plate.PlateOfCell, plate.Boundary.EdgeMotion, TectonicInfluenceOps.WorldSearchRadiusKm, plate.Boundary);
+	internal static ShapedTerrain Shape(Ball grid, TerrainCandidate candidate, HydrologyRoutingPlan initial,
+		float sea, float incisionM, RiverbedShaping shaping, CancellationToken token)
+	{
+		// 允许在同一候选高程上调整海平面，但必须已按新海平面重新疏通、选路。
+		if (candidate.Grid != grid || initial.Grid != grid || initial.SeaLevelM != sea)
+			throw new System.ArgumentException("候选地表、初始路由与定形的网格或海平面不一致");
+		var height = shaping.Shape(initial.ForCarving(), incisionM);
+		token.ThrowIfCancellationRequested();
+		var final = initial.OnCarvedSurface(height);
+		var geometry = TerrainFacts.FromOwnedHeight(grid, height, sea);
+		return new ShapedTerrain(ClassifiedTerrain.AfterCarving(geometry, candidate.Regions.AsSpan()), final);
+	}
 }

@@ -5,50 +5,36 @@ using World.H3Grid;
 
 namespace World.Logic;
 
-/// <summary>
-/// 每格可承载的村庄人口：由格面积、群系密度、温度、降水和到海/河的跳数合成。
-/// 纯数组输入，不读 <c>WorldFacts</c>，便于用小型夹具单测。
-/// </summary>
+/// <summary>村庄承载取决于柯本区、地貌、环境等级和可达水源。</summary>
 public static class SettlementCapacityField
 {
-	const float ComfortTemperatureC = 14f;
-	const float TemperatureSpanC = 30f;
-	const float MinTemperatureFactor = 0.2f;
-	const float RainReferenceMm = 1000f;
-	const float MinRainFactor = 0.3f;
-	const float MaxRainFactor = 1.2f;
-	const float CoastWaterBonus = 0.35f;
-	const float RiverWaterBonus = 0.35f;
-	const int WaterReachHops = 1;
-
-	/// <summary>逐格承载人口（人）；海格、冰原和无群系格为 0。</summary>
-	public static float[] Build(Ball ball, bool[] land, IReadOnlyList<BiomeType?> biome, float[] temperatureC,
-		float[] precipitationMm, int[] distToCoast, int[] distToRiver)
+	public static float[] Build(Ball ball, IReadOnlyList<CellEnvironment> cells, IReadOnlyList<int> distToCoast, IReadOnlyList<WaterAccess> waterAccess,
+		EnvironmentRules rules)
 	{
-		if (ball == null) throw new ArgumentNullException(nameof(ball));
-		int cellCount = ball.CellIds.Length;
-		Aligned(land, cellCount, nameof(land));
-		Aligned(biome, cellCount, nameof(biome));
-		Aligned(temperatureC, cellCount, nameof(temperatureC));
-		Aligned(precipitationMm, cellCount, nameof(precipitationMm));
-		Aligned(distToCoast, cellCount, nameof(distToCoast));
-		Aligned(distToRiver, cellCount, nameof(distToRiver));
-
-		double cellAreaKm2 = SpatialScale.Of(ball).CellAreaKm2;
-		var capacity = new float[cellCount];
-		for (int cell = 0; cell < cellCount; cell++)
+		ArgumentNullException.ThrowIfNull(ball);
+		int count = ball.CellIds.Length;
+		Aligned(cells, count, nameof(cells));
+		Aligned(distToCoast, count, nameof(distToCoast));
+		Aligned(waterAccess, count, nameof(waterAccess));
+		ReadOnlySpan<float> comfort = [0.2f, 0.42f, 0.72f, 1, 0.94f, 0.68f, 0.32f];
+		ReadOnlySpan<float> water = [0.3f, 0.52f, 0.8f, 1, 1.12f];
+		ReadOnlySpan<float> fertility = [0.45f, 0.72f, 0.91f, 1, 1.15f];
+		var capacity = new float[count];
+		var areas = ball.ExactCellAreasKm2;
+		for (int i = 0; i < count; i++)
 		{
-			if (!land[cell] || biome[cell] is not BiomeType type) continue;
-			float density = BaseDensityPeoplePerKm2(type);
-			if (density <= 0f) continue;
-			float temperatureFactor = Math.Clamp(
-				1f - MathF.Abs(temperatureC[cell] - ComfortTemperatureC) / TemperatureSpanC,
-				MinTemperatureFactor, 1f);
-			float waterFactor = 1f;
-			if (distToCoast[cell] >= 0 && distToCoast[cell] <= WaterReachHops) waterFactor += CoastWaterBonus;
-			if (distToRiver[cell] >= 0 && distToRiver[cell] <= WaterReachHops) waterFactor += RiverWaterBonus;
-			float rainFactor = Math.Clamp(precipitationMm[cell] / RainReferenceMm, MinRainFactor, MaxRainFactor);
-			capacity[cell] = (float)(cellAreaKm2 * density * temperatureFactor * waterFactor * rainFactor);
+			var cell = cells[i];
+			if (cell.Koppen is not BiomeType type) continue;
+			float riverBonus = waterAccess[i] switch { WaterAccess.Perennial => 0.35f, WaterAccess.Seasonal => 0.12f, _ => 0 };
+			float access = 1 + riverBonus + (distToCoast[i] is >= 0 and <= 1 ? 0.35f : 0);
+			float usable = cell.Terrain switch
+			{
+				Landform.MountainRange => 0.22f, Landform.Mountains => 0.45f,
+				Landform.Hills => 0.82f, Landform.Plateau => 0.7f, _ => 1,
+			};
+			double density = BaseDensityPeoplePerKm2(type) * usable * access * comfort[(int)cell.Temperature]
+				* water[(int)rules.FreshWater(cell, waterAccess[i])] * fertility[(int)rules.Soil(cell)];
+			capacity[i] = (float)(areas[i] * density);
 		}
 		return capacity;
 	}
@@ -76,13 +62,6 @@ public static class SettlementCapacityField
 		BiomeType.Subarctic => 0.15f,
 		_ => 0f,
 	};
-
-	static void Aligned<T>(T[] field, int cellCount, string name)
-	{
-		if (field == null) throw new ArgumentNullException(name);
-		if (field.Length != cellCount)
-			throw new ArgumentException($"字段 {name} 长度 {field.Length} ≠ 格数 {cellCount}。", name);
-	}
 
 	static void Aligned<T>(IReadOnlyList<T> field, int cellCount, string name)
 	{

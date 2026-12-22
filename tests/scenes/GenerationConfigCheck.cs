@@ -3,25 +3,25 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using Godot;
-using World.Application.Generation;
+using World.Application.Configuration;
 using World.Application.Pages;
 using World.Application.Storage;
+using World.Data.Configuration;
 using World.Data.Generation;
 using World.Infrastructure;
-using World.Infrastructure.Generation;
-using World.Logic;
 using World.Infrastructure.Maps;
+using World.Logic;
 using World.UI.Pages;
 
 namespace World.Tests;
 
 public partial class GenerationConfigCheck : Node
 {
-	sealed class Store : IFileStorage<GenerationProfileCatalog>
+	sealed class Store : IFileStorage<ProfileCatalog<GenerationConfig>>
 	{
 		public int Writes;
-		public GenerationProfileCatalog Import(string path, IFileImportObserver observer = null, CancellationToken cancellation = default) => new();
-		public void Export(string path, GenerationProfileCatalog catalog) { catalog.Validate(); Writes++; }
+		public ProfileCatalog<GenerationConfig> Import(string path, IFileImportObserver observer = null, CancellationToken cancellation = default) => new();
+		public void Export(string path, ProfileCatalog<GenerationConfig> catalog) { catalog.Validate(); Writes++; }
 	}
 	sealed class Host : IGenerationConfigPageActions
 	{
@@ -39,7 +39,7 @@ public partial class GenerationConfigCheck : Node
 			if (Array.IndexOf(args, "--persistence-write") >= 0 || Array.IndexOf(args, "--persistence-read") >= 0)
 			{
 				string path = Path.Combine(GamePaths.ConfigDirectory, "verification", "profiles.json");
-				var sessionCheck = new GenerationConfigSession(new FileGenerationProfileStore(), path, GamePaths.GameDirectory);
+				var sessionCheck = new ConfigurationSession<GenerationConfig>(new FileProfileStore<GenerationConfig>(), path, GamePaths.GameDirectory);
 				Require(string.IsNullOrEmpty(sessionCheck.LoadProblem), sessionCheck.LoadProblem);
 				if (Array.IndexOf(args, "--persistence-write") >= 0)
 				{
@@ -186,7 +186,7 @@ public partial class GenerationConfigCheck : Node
 			RemoveChild(navigationConfig);
 			navigationConfig.QueueFree();
 			var store = new Store();
-			var session = new GenerationConfigSession(store, "profiles.json", AppContext.BaseDirectory);
+			var session = new ConfigurationSession<GenerationConfig>(store, "profiles.json", AppContext.BaseDirectory);
 			var host = new Host();
 			var page = ResourceLoader.Load<PackedScene>("res://scenes/pages/GenerationConfig/GenerationConfigPage.tscn").Instantiate<GenerationConfigView>();
 			page.SetController(new GenerationConfigController(session, host));
@@ -240,7 +240,7 @@ public partial class GenerationConfigCheck : Node
 			// 默认配置已应用：全新会话进入页面即显示“已应用”，无需点应用就能开始生成。
 			page.QueueFree();
 			await ToSignal(GetTree(), SceneTree.SignalName.ProcessFrame);
-			var defaultSession = new GenerationConfigSession(new Store(), "profiles.json", AppContext.BaseDirectory);
+			var defaultSession = new ConfigurationSession<GenerationConfig>(new Store(), "profiles.json", AppContext.BaseDirectory);
 			var defaultHost = new Host();
 			var defaultPage = ResourceLoader.Load<PackedScene>("res://scenes/pages/GenerationConfig/GenerationConfigPage.tscn")
 				.Instantiate<GenerationConfigView>();

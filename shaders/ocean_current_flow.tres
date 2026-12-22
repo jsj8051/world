@@ -1,0 +1,10 @@
+[gd_resource type="ShaderMaterial" load_steps=2 format=3]
+
+[ext_resource type="Shader" path="res://shaders/flow_particles.gdshader" id="1_flow"]
+
+[resource]
+shader = ExtResource("1_flow")
+shader_parameter/u_cycle = 0.22
+shader_parameter/u_rate = 0.55
+shader_parameter/u_base = 0.22
+shader_parameter/u_arrow_width_px = 9.0

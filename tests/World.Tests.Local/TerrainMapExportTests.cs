@@ -203,6 +203,7 @@ internal static class TerrainMapExportTests
 
 	sealed class NonTerrainMode : MapMode
 	{
+		public NonTerrainMode() : base(WorldMapLayers.Elevation) { }
 		public override string Name => "Not terrain";
 		public override Color CellColorAt(int i) => throw new Exception("Non-terrain modes must not be rendered.");
 	}

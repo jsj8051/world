@@ -1,10 +1,11 @@
 using System;
 using Godot;
 using World.Application.Components;
-using World.Application.Generation;
+using World.Application.Configuration;
 using World.Application.Loading;
 using World.Application.Pages;
 using World.Data.Generation;
+using World.Infrastructure;
 using World.UI.Components;
 using World.Utils;
 
@@ -17,9 +18,8 @@ namespace World.UI.Pages;
 /// </summary>
 public partial class GenerationConfigView : Control, IGenerationConfigPageActions
 {
-	Exception _generationFailure;
+	string _generationFailure;
 
-	internal void ReportGenerationFailure(Exception error) => _generationFailure = error;
 	GenerationConfigController _controller;
 	GenerationConfigEditor _editor;
 	ProfileLibraryController _profiles;
@@ -31,7 +31,7 @@ public partial class GenerationConfigView : Control, IGenerationConfigPageAction
 	{
 		var page = GD.Load<PackedScene>("res://scenes/pages/GenerationConfig/GenerationConfigPage.tscn")
 			.Instantiate<GenerationConfigView>();
-		if (generationFailure != null) page._generationFailure = new InvalidOperationException(generationFailure);
+		page._generationFailure = generationFailure;
 		return page;
 	}
 
@@ -49,17 +49,17 @@ public partial class GenerationConfigView : Control, IGenerationConfigPageAction
 		_configState = GetNode<Label>("%ConfigState");
 
 		if (_controller == null)
-			SetController(new GenerationConfigController(new GenerationConfigSession(
-				new World.Infrastructure.Generation.FileGenerationProfileStore(),
-				World.Infrastructure.GamePaths.GenerationProfilesPath, World.Infrastructure.GamePaths.GameDirectory), this));
+			SetController(new GenerationConfigController(new ConfigurationSession<GenerationConfig>(
+				new FileProfileStore<GenerationConfig>(),
+				GamePaths.GenerationProfilesPath, GamePaths.GameDirectory), this));
 
-		_profileLibrary.Bind(_profiles = new ProfileLibraryController(new ProfileLibraryHost(this, _controller)));
+		_profileLibrary.Bind(_profiles = new ProfileLibraryController(_controller, UpdateDraft, SyncEditor));
 		_editor.Changed += () => UpdateDraft();
 		Bind("Back", _controller.BackToMainMenu);
 		Bind("Apply", Apply);
 		Bind("Reset", ResetDraft);
-		Bind("Save", () => _profiles.RequestSave());
-		Bind("SaveAs", () => _profiles.RequestSaveAs());
+		Bind("Save", _profiles.RequestSave);
+		Bind("SaveAs", _profiles.RequestSaveAs);
 		Bind("Generate", StartGeneration);
 		RefreshEditorAndProfiles();
 		if (_generationFailure != null) _controller.ReportError(_generationFailure);
@@ -84,7 +84,7 @@ public partial class GenerationConfigView : Control, IGenerationConfigPageAction
 		}
 		catch (Exception error)
 		{
-			_controller.ReportError(error);
+			_controller.ReportError(error.Message);
 			return false;
 		}
 	}
@@ -97,9 +97,7 @@ public partial class GenerationConfigView : Control, IGenerationConfigPageAction
 	void ResetDraft()
 	{
 		_controller.ResetDraft();
-		_editor.ShowConfig(_controller.Draft);
-		_profiles.Refresh();
-		RefreshFromController();
+		RefreshEditorAndProfiles();
 	}
 
 	async void StartGeneration()
@@ -140,44 +138,5 @@ public partial class GenerationConfigView : Control, IGenerationConfigPageAction
 	{
 		_status.Text = message;
 		_status.Modulate = error ? new Color(0.62f, 0.09f, 0.07f) : Colors.White;
-	}
-
-	/// <summary>把配置库组件的能力接到页面控制器与编辑器回填上。</summary>
-	sealed class ProfileLibraryHost : IProfileLibraryHost
-	{
-		readonly GenerationConfigView _view;
-		readonly GenerationConfigController _controller;
-
-		internal ProfileLibraryHost(GenerationConfigView view, GenerationConfigController controller)
-		{
-			_view = view ?? throw new ArgumentNullException(nameof(view));
-			_controller = controller ?? throw new ArgumentNullException(nameof(controller));
-		}
-
-		public ProfileLibraryItem[] Profiles => _controller.Profiles;
-		public Guid? SelectedProfileId => _controller.SelectedProfileId;
-		public bool HasUnappliedChanges => _controller.HasUnappliedChanges;
-
-		public bool TrySyncDraft() => _view.UpdateDraft();
-
-		public ProfileSelectOutcome TrySelectProfile(Guid id)
-		{
-			if (!_view.UpdateDraft()) return ProfileSelectOutcome.Rejected;
-			ProfileSelectOutcome outcome = _controller.TrySelectProfile(id);
-			if (outcome == ProfileSelectOutcome.Selected) _view.SyncEditor();
-			return outcome;
-		}
-
-		public void LoadProfile(Guid id)
-		{
-			_controller.LoadProfile(id);
-			_view.SyncEditor();
-		}
-
-		public void SaveProfile(string name, bool saveAsNew) => _controller.SaveProfile(name, saveAsNew);
-
-		public void RenameSelectedProfile(string name) => _controller.RenameSelectedProfile(name);
-
-		public void DeleteProfile(Guid id) => _controller.DeleteProfile(id);
 	}
 }

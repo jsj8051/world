@@ -1,301 +1,92 @@
 using Godot;
-using System;
 using System.Collections.Generic;
-using System.Linq;
+using World.Render;
 
-namespace World.UI.Components
+namespace World.UI.Components;
+
+/// <summary>地图坞负责排版与悬停展开。当前视距和内容由外部绑定提供。</summary>
+public partial class MapDock : PanelContainer
 {
-	// 地图模式坞：模式按钮行 + 参数 / 变体 / 图例行 + 滑出 / 滑入动画。
-	// 生成语义为零——不认识任何生成类型，只负责"点按钮 → 发信号"与按鼠标位置滑出 / 滑入。
-	// 模式按钮 = %ModeRow 由 BindModes 按模式表动态生成；坞不认识模式类型，只认注册序。
-	// 参数化模式（温度 = 年均 / 1–12 月）不拆成每月一个按钮：坞把 ParameterOptions 画成第二行按钮，
-	// 点选发 ParameterSelected ⇒ 控制器调 SetParameter 并重烘；图例行显示 ScaleCaption（固定物理域声明）。
-	// 两类文案均由模式类下行，坞仍是哑组件。
-	public partial class MapDock : PanelContainer
+	[Signal] public delegate void ModeSelectedEventHandler(int modeId);
+	[Signal] public delegate void ParameterSelectedEventHandler(int paramIndex);
+	[Signal] public delegate void VariantSelectedEventHandler(int variantIndex);
+
+	const float SlideSeconds = 0.20f;
+	MapChoiceRow _modes;
+	MapChoiceRow _parameters;
+	MapChoiceRow _variants;
+	MapLegendView _legend;
+	Control _header;
+	Label _title;
+	Label _zoom;
+	Label _summary;
+	Button _pin;
+	float _expanded;
+
+	public override void _Ready()
 	{
-		[Signal] public delegate void ModeSelectedEventHandler(int modeId);
-
-		[Signal] public delegate void ParameterSelectedEventHandler(int paramIndex);
-
-		[Signal] public delegate void VariantSelectedEventHandler(int variantIndex);
-
-		Button[] _modeButtons = Array.Empty<Button>();   // 下标 = 注册序
-		int _currentMode;           // 当前模式镜像（SetMode 下行同步）
-		ButtonGroup _modeGroup;
-
-		// 变体行 + 参数行 + 图例行（代码构建；随模式切换由 SetVariantOptions / SetParameterOptions / SetLegend 下行）
-		HBoxContainer _variantRow;  // 变体按钮行（无变体模式隐藏）
-		Button[] _variantButtons;
-		HBoxContainer _paramRow;    // 参数按钮行（无参数模式隐藏）
-		Button[] _paramButtons;
-		Label _legendLabel;         // 色标说明（模式无 ScaleCaption 时隐藏）
-
-		// 坞滑出 / 滑入状态机（显式：current / collapsed / expanded / _target 方向）
-		Vector2? _target;           // 动画目标坐标；null = 已静止
-		Tween _tween;               // 动画（新动画前 Kill 旧的防串台）
-		const float HeadH = 30f;            // 标题条高（收起时唯一露出部分；场景 HeadRow 同值）
-		const float SlideDur = 0.25f;       // 滑出/滑入时长（匀速 Linear，固定时间固定距离）
-
-		public override void _Ready()
+		_header = GetNode<Control>("%HeadRow");
+		_title = GetNode<Label>("%Title");
+		_zoom = GetNode<Label>("%Zoom");
+		_summary = GetNode<Label>("%Summary");
+		_pin = GetNode<Button>("%Pin");
+		_pin.MouseDefaultCursorShape = CursorShape.PointingHand;
+		_pin.Toggled += pinned =>
 		{
-			BuildAuxRows();          // 参数行 + 图例行（默认无参数/无图例 → 隐藏）
-			// 初始收起（只露标题条）：布局未稳先按最小高算，首次 _Process 布局稳定后补正
-			MoveDockTo(CollapsedPos(), instant: true);
-		}
+			_pin.Text = pinned ? "已固定" : "固定";
+			_pin.TooltipText = pinned ? "取消固定，移开鼠标后收起" : "固定面板，移开鼠标后保持展开";
+		};
+		var options = GetNode<VBoxContainer>("%Options");
+		var modeRow = GetNode<HBoxContainer>("%ModeRow");
+		_legend = new MapLegendView();
+		options.AddChild(_legend);
+		_variants = new MapChoiceRow(options, index => EmitSignal(SignalName.VariantSelected, index));
+		_parameters = new MapChoiceRow(options, index => EmitSignal(SignalName.ParameterSelected, index));
+		_modes = new MapChoiceRow(modeRow, index => EmitSignal(SignalName.ModeSelected, index));
+		// 从屏幕底边向上添加内容，换模式时按钮仍留在鼠标下方。
+		options.MoveChild(modeRow, -1);
+		MinimumSizeChanged += PositionDock;
+		PositionDock();
+	}
 
-		// 构建变体行 + 参数行 + 图例行（DockBox 内 ModeRow 之后）。
-		void BuildAuxRows()
-		{
-			_variantRow = new HBoxContainer { UniqueNameInOwner = true };
-			_variantRow.AddThemeConstantOverride("separation", 4);
-			_variantRow.SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter;
-			_variantRow.Visible = false;
+	internal void BindModes(IReadOnlyList<string> names) => _modes.SetOptions(names, 0);
 
-			var variantLabel = new Label { Text = "变体" };
-			variantLabel.AddThemeColorOverride("font_color", new Color(0.227f, 0.173f, 0.102f));
-			variantLabel.AddThemeFontSizeOverride("font_size", 13);
-			_variantRow.AddChild(variantLabel);
-			_variantButtons = Array.Empty<Button>();
+	internal void SetOptions(int mode, string parameterLabel, IReadOnlyList<string> parameters, int parameter,
+		string variantLabel, IReadOnlyList<string> variants, int variant)
+	{
+		_modes.Select(mode);
+		_parameters.SetOptions(parameters, parameter, parameterLabel);
+		_variants.SetOptions(variants, variant, variantLabel);
+	}
 
-			_paramRow = new HBoxContainer { UniqueNameInOwner = true };
-			_paramRow.AddThemeConstantOverride("separation", 4);
-			_paramRow.SizeFlagsHorizontal = Control.SizeFlags.ShrinkCenter;
-			_paramRow.Visible = false;
+	internal void SetHeading(string title, string zoom, MapLegend legend)
+	{
+		_title.Text = title;
+		_zoom.Text = zoom;
+		_legend.Display(legend);
+	}
 
-			var paramLabel = new Label { Text = "参数" };
-			paramLabel.AddThemeColorOverride("font_color", new Color(0.227f, 0.173f, 0.102f));
-			paramLabel.AddThemeFontSizeOverride("font_size", 13);
-			_paramRow.AddChild(paramLabel);
-			_paramButtons = Array.Empty<Button>();
+	internal void SetSummary(string summary)
+	{
+		_summary.Text = summary;
+		_summary.TooltipText = summary;
+	}
 
-			var legend = new Label { UniqueNameInOwner = true };
-			legend.AddThemeColorOverride("font_color", new Color(0.35f, 0.27f, 0.13f));
-			legend.AddThemeFontSizeOverride("font_size", 12);
-			legend.HorizontalAlignment = HorizontalAlignment.Center;
-			legend.Visible = false;
-			_legendLabel = legend;
+	public override void _Process(double delta)
+	{
+		bool open = _pin.ButtonPressed || GetGlobalRect().HasPoint(GetGlobalMousePosition());
+		float next = Mathf.MoveToward(_expanded, open ? 1f : 0f, (float)delta / SlideSeconds);
+		if (next == _expanded) return;
+		_expanded = next;
+		PositionDock();
+	}
 
-			var box = GetNode<VBoxContainer>("DockBox");
-			box.AddChild(_variantRow);
-			box.AddChild(_paramRow);
-			box.AddChild(_legendLabel);
-			// HeadRow(0) → ModeRow(1) → 变体行(2) → 参数行(3) → 图例(4)
-			box.MoveChild(_variantRow, 2);
-			box.MoveChild(_paramRow, 3);
-		}
-
-		// 选项按钮沿用坞主题（羊皮纸按钮），只补互斥与字号。
-		static void ApplyOptionStyle(Button b, ButtonGroup group)
-		{
-			b.ToggleMode = true;
-			b.ButtonGroup = group;
-			b.AddThemeFontSizeOverride("font_size", 13);
-		}
-		ButtonGroup _paramGroup;     // 参数按钮互斥组（整坞一份）
-		ButtonGroup _variantGroup;   // 变体按钮互斥组（整坞一份）
-
-		// 下行：变体行（options = null → 隐藏行）。与参数轴正交，两个行各自重建。
-		public void SetVariantOptions(string[] options, int currentIndex)
-		{
-			if (_variantRow == null) throw new InvalidOperationException("变体行未构建（_Ready 未跑）");
-
-			foreach (var b in _variantButtons) b.QueueFree();
-			_variantButtons = Array.Empty<Button>();
-
-			if (options == null || options.Length == 0) { _variantRow.Visible = false; return; }
-			_variantRow.Visible = true;
-
-			_variantButtons = new Button[options.Length];
-			for (int i = 0; i < options.Length; i++)
-			{
-				int idx = i;
-				var b = new Button { Text = options[i] };
-				ApplyOptionStyle(b, _variantGroup ??= new ButtonGroup());
-				b.Pressed += () => EmitSignal(SignalName.VariantSelected, idx);
-				_variantRow.AddChild(b);
-				_variantButtons[i] = b;
-			}
-			SetVariant(currentIndex);
-		}
-
-		// 下行：变体按钮高亮同步（不发信号防回环）。
-		public void SetVariant(int index)
-		{
-			if (_variantButtons == null) return;
-			for (int i = 0; i < _variantButtons.Length; i++)
-				_variantButtons[i].ButtonPressed = i == index;
-		}
-
-		// 下行：参数化模式的参数按钮行（options = null → 隐藏行）。每次重建（选项随模式变）。
-		// 形参必须用 string[] 而非 IReadOnlyList<string>：调用方经 Node.Call（场景连接式调用，零编译期依赖）时，
-		// 接口类型没有 Variant 转换 ⇒ 方法不会在引擎桥里注册，报错还会误导成 "Nonexistent function"；
-		// 数组类型（→ PackedStringArray）才可以。
-		public void SetParameterOptions(string[] options, int currentIndex)
-		{
-			if (_paramRow == null) throw new InvalidOperationException("参数行未构建（_Ready 未跑）");
-
-			foreach (var b in _paramButtons) b.QueueFree();
-			_paramButtons = Array.Empty<Button>();
-
-			if (options == null || options.Length == 0) { _paramRow.Visible = false; return; }
-			_paramRow.Visible = true;
-
-			_paramButtons = new Button[options.Length];
-			for (int i = 0; i < options.Length; i++)
-			{
-				int idx = i;
-				var b = new Button { Text = options[i] };
-				ApplyOptionStyle(b, _paramGroup ??= new ButtonGroup());
-				b.Pressed += () => EmitSignal(SignalName.ParameterSelected, idx);
-				_paramRow.AddChild(b);
-				_paramButtons[i] = b;
-			}
-			SetParameter(currentIndex);
-		}
-
-		// 下行：参数按钮高亮同步（控制器 SetParameter 后调；不发信号防回环）。
-		public void SetParameter(int index)
-		{
-			if (_paramButtons == null) return;
-			for (int i = 0; i < _paramButtons.Length; i++)
-				_paramButtons[i].ButtonPressed = i == index;
-		}
-
-		// 下行：色标说明（caption = null → 隐藏）。
-		public void SetLegend(string caption)
-		{
-			_legendLabel.Text = caption ?? "";
-			_legendLabel.Visible = !string.IsNullOrEmpty(caption);
-		}
-
-		// 每帧坞状态：指针在面板矩形内 → 展开；移出 → 收起（无防抖）。
-		// 动画中目标没变 → 不打扰；变了 → 从 current 折返；静止漂移且意图没变 → instant 补正。
-		public override void _Process(double delta) => UpdateDockByMouse();
-
-		private void UpdateDockByMouse()
-		{
-			if (ContentHeight() <= 1f) return;   // 布局未就绪（拿不到高）跳过，稳定后自然补正
-
-			var mouse = GetViewport().GetMousePosition();
-			bool mouseInside = GetGlobalRect().HasPoint(mouse);   // 跟随真实绘制区（含坞内按钮）
-			Vector2 target = mouseInside ? ExpandedPos() : CollapsedPos();
-
-			if (_tween != null)
-			{
-				if (_target != target) MoveDockTo(target, instant: false);   // 动画中意图变了 → 折返
-				return;
-			}
-			if (IsAt(target)) { _target = null; return; }   // 静止已对齐
-			// 静止未对齐：意图没变的布局漂移 → instant 补正；意图变了 → 正常动画
-			if (IsNearerExpanded() == mouseInside) MoveDockTo(target, instant: true);
-			else MoveDockTo(target, instant: false);
-		}
-
-		// 下行：外部切模式时同步按钮高亮（地图模式控制器调）。
-		public void SetMode(int modeId)
-		{
-			if (_modeButtons == null || modeId < 0 || modeId >= _modeButtons.Length) return;
-			_currentMode = modeId;
-			for (int i = 0; i < _modeButtons.Length; i++)
-				_modeButtons[i].ButtonPressed = i == modeId;
-		}
-
-		// 下行：按模式表重建模式按钮（模式表建好后调一次）。按钮文案取模式 Name（模式类单一事实源）；
-		// 按钮顺序 = 注册序 = 模式身份。形参必须用 string[]，理由见 SetParameterOptions。
-		public void BindModes(string[] modeNames)
-		{
-			if (modeNames == null) throw new ArgumentNullException(nameof(modeNames));
-			var row = GetNode<HBoxContainer>("%ModeRow");
-			foreach (Node child in row.GetChildren())
-			{
-				row.RemoveChild(child);
-				child.QueueFree();
-			}
-
-			_modeGroup ??= new ButtonGroup();
-			_modeButtons = new Button[modeNames.Length];
-			for (int i = 0; i < modeNames.Length; i++)
-			{
-				int mode = i;
-				var button = new Button
-				{
-					Text = modeNames[i],
-					ToggleMode = true,
-					ButtonGroup = _modeGroup,
-					CustomMinimumSize = new Vector2(84, 34),
-				};
-				button.AddThemeFontSizeOverride("font_size", 15);
-				button.Pressed += () =>
-				{
-					_currentMode = mode;
-					EmitSignal(SignalName.ModeSelected, mode);
-				};
-				row.AddChild(button);
-				_modeButtons[i] = button;
-			}
-			SetMode(0);
-		}
-
-		// 坞滑出 / 滑入（显式状态模型，唯一路径 from = CurrentPos → to = target）
-
-		// 面板内容声明高（GetCombinedMinimumSize.Y；声明值不经布局写回 → 恒定，
-		// 写出的 offset 差恒等于它 → rect 高恰 = min → 布局永不 clamp 漂移）。
-		float ContentHeight() => GetCombinedMinimumSize().Y;
-
-		// 当前 offset 坐标——实时读属性永不缓存（显式状态模型的"当前坐标"）。
-		Vector2 CurrentPos() => new Vector2(OffsetTop, OffsetBottom);
-
-		// 展开坐标（全露）：顶边 -h、底边 0（CenterBottom 锚，面板整体在屏内）。
-		Vector2 ExpandedPos() => new Vector2(-ContentHeight(), 0f);
-
-		// 收起坐标（只露标题条）：整体下移埋入屏下，只留 HeadH 高标题条可见。
-		Vector2 CollapsedPos() => new Vector2(-HeadH, ContentHeight() - HeadH);
-
-		// 当前 offset 是否已对齐目标（差 < eps）。布局未就绪按已对齐处理。
-		bool IsAt(Vector2 pos, float eps = 1f)
-		{
-			if (ContentHeight() <= 1f) return true;
-			return Mathf.Abs(OffsetTop - pos.X) < eps && Mathf.Abs(OffsetBottom - pos.Y) < eps;
-		}
-
-		// 静止位置离展开态近还是收起态近（漂移补正判定用）。
-		bool IsNearerExpanded()
-		{
-			var current = CurrentPos();
-			return current.DistanceSquaredTo(ExpandedPos()) <= current.DistanceSquaredTo(CollapsedPos());
-		}
-
-		// 移动坞到目标坐标——唯一路径：from=CurrentPos（实时读，永真）→ to=target。
-		// instant=true 直接跳（初始收起/漂移补正）；false 走 SlideDur 匀速滑。已在目标位无操作；
-		// 动画中换目标 kill 旧 tween 从属性当前值续滑（折返不跳变）。
-		void MoveDockTo(Vector2 target, bool instant)
-		{
-			if (IsAt(target))
-			{
-				_tween?.Kill();
-				_tween = null;
-				_target = null;
-				return;
-			}
-			if (instant)
-			{
-				_tween?.Kill();
-				_tween = null;
-				OffsetTop = target.X;       // CenterBottom 锚下 Position setter 不可靠，必须用 Offset
-				OffsetBottom = target.Y;
-				_target = null;
-				return;
-			}
-			_tween?.Kill();
-			var tw = CreateTween();
-			tw.SetProcessMode(Tween.TweenProcessMode.Physics);
-			tw.SetTrans(Tween.TransitionType.Linear);   // 匀速（固定时间固定距离）
-			tw.Parallel();
-			tw.TweenProperty(this, "offset_top", target.X, SlideDur);
-			tw.TweenProperty(this, "offset_bottom", target.Y, SlideDur);
-			tw.Finished += () => { _tween = null; _target = null; };
-			_tween = tw;
-			_target = target;
-		}
+	void PositionDock()
+	{
+		float height = GetCombinedMinimumSize().Y;
+		float collapsed = _header.GetCombinedMinimumSize().Y + GetThemeStylebox("panel").GetMargin(Side.Top);
+		float top = -Mathf.Lerp(collapsed, height, Mathf.SmoothStep(0, 1, _expanded));
+		OffsetTop = top;
+		OffsetBottom = top + height;
 	}
 }

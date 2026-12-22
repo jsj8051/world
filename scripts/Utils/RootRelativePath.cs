@@ -5,11 +5,11 @@ namespace World.Utils;
 
 internal static class RootRelativePath
 {
-	internal static string NormalizeRoot(string rootDirectory)
+	internal static string NormalizeAbsolute(string path)
 	{
-		if (string.IsNullOrWhiteSpace(rootDirectory) || !Path.IsPathFullyQualified(rootDirectory))
-			throw new ArgumentException("An absolute root directory is required.", nameof(rootDirectory));
-		return Path.GetFullPath(rootDirectory);
+		if (string.IsNullOrWhiteSpace(path) || !Path.IsPathFullyQualified(path))
+			throw new ArgumentException("An absolute path is required.", nameof(path));
+		return Path.GetFullPath(path);
 	}
 
 	internal static string Normalize(string relativePath)
@@ -40,7 +40,7 @@ internal static class RootRelativePath
 	internal static string Resolve(string rootDirectory, string relativePath)
 	{
 		string normalized = Normalize(relativePath);
-		string root = NormalizeRoot(rootDirectory);
+		string root = NormalizeAbsolute(rootDirectory);
 		string fullPath = Path.GetFullPath(Path.Combine(root, normalized));
 		string relativeToRoot = Path.GetRelativePath(root, fullPath);
 		if (relativeToRoot == "." || relativeToRoot == ".."

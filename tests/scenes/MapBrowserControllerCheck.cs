@@ -19,9 +19,9 @@ internal static class MapBrowserControllerCheck
 	{
 		public string Path;
 		public int Polls, Disposals;
-		public BrowseOutcome Outcome = BrowseOutcome.Running;
+		public LoadOutcome<ImportedWorldFactsSource> Outcome = LoadOutcome<ImportedWorldFactsSource>.Running;
 		public void Start(string path) => Path = path;
-		public BrowseOutcome Poll() { Polls++; return Outcome; }
+		public LoadOutcome<ImportedWorldFactsSource> Poll() { Polls++; return Outcome; }
 		public bool TryReadProgress(out WorkSignal signal) { signal = default; return false; }
 		public void Dispose() => Disposals++;
 	}
@@ -65,7 +65,7 @@ internal static class MapBrowserControllerCheck
 			&& flow.Polls == 1 && presentation.Stops == 1, "Back must close once, stop polling and notify the host.");
 
 		var failure = new LoadFailure("ReadError", "decode", "broken package");
-		var failedFlow = new Flow { Outcome = BrowseOutcome.Failed(failure) };
+		var failedFlow = new Flow { Outcome = LoadOutcome<ImportedWorldFactsSource>.Failed(failure) };
 		var failedPresentation = new Presentation();
 		using var failed = new MapBrowserController("broken.wmap", failedFlow);
 		failed.Start(failedPresentation);

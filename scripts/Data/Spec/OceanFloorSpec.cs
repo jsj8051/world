@@ -10,7 +10,7 @@ public sealed class OceanFloorSpec
 	public double CoolingDepthMPerSqrtMa { get; set; } = 350;
 	public double MaxCoolingAgeMa { get; set; } = 150;
 
-	public void CopyTo(OceanFloorSpec target) => SpecCopy.CopyProperties(this, target);
+	internal OceanFloorSpec Copy() => (OceanFloorSpec)MemberwiseClone();
 
 	public void Validate()
 	{

@@ -4,12 +4,7 @@ using World.Utils;
 
 namespace World.UI.Components;
 
-/// <summary>进度条组件视图：把 <see cref="LoadProgressController"/> 的读数写到标题、条与计数标签，完成后自行销毁。</summary>
-/// <example><code>
-/// _bar.Init(7, "装配地图");
-/// _bar.Update(3, "构建地形块");
-/// _bar.Complete();
-/// </code></example>
+/// <summary>显示加载进度，随加载页面一起释放。</summary>
 public partial class LoadProgressBar : VBoxContainer
 {
 	[Export] public NodePath TitlePath { get; set; }
@@ -51,14 +46,6 @@ public partial class LoadProgressBar : VBoxContainer
 		if (!_controller.IsActive) return;
 		if (_bar.Indeterminate != indeterminate) _bar.Indeterminate = indeterminate;
 		Render();
-	}
-
-	/// <summary>置满并销毁自身。</summary>
-	public void Complete()
-	{
-		if (!_controller.IsActive) return;
-		_controller.Complete();
-		QueueFree();
 	}
 
 	void Render()

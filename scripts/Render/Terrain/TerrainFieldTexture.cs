@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 using System.Threading;
 using World.Logic;
+using World.Utils;
 
 namespace World.Render;
 
@@ -20,11 +21,7 @@ internal static class TerrainFieldTexture
 		var (columns, height) = MapTextureData.CellSize(count);
 		int width = columns * TexelsPerCell;
 		var pixels = new byte[width * height * 4 * sizeof(ushort)];
-		var options = new ParallelOptions
-		{
-			CancellationToken = token,
-			MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount - 1)
-		};
+		var options = BackgroundParallelism.Options(token);
 		Parallel.For(0, (count + batch - 1) / batch, options, block =>
 		{
 			Span<Half> values = MemoryMarshal.Cast<byte, Half>(pixels);

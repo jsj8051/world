@@ -1,15 +1,13 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Godot;
 using World.Data;
 using World.Data.Maps;
-using World.Utils;
 
 namespace World.Logic;
 
 /// <summary>
-/// 从一次已发布的世界事实捕获独立地图结果（导出用）：只读复制，不跑任何生成阶段。
+/// 从一次已发布的世界事实捕获独立地图结果（导出用）：共享冻结列，转换组合字段，不跑任何生成阶段。
 /// 产出清单只有头信息；完整数据块目录由 <c>MapPackageWriter</c> 生成后校验。
 /// </summary>
 internal static class GeographySnapshotCapture
@@ -19,72 +17,46 @@ internal static class GeographySnapshotCapture
 	{
 		if (facts == null) throw new ArgumentNullException(nameof(facts));
 		var manifest = new GeographyManifest(
-			GeographyManifest.CurrentFormat, GeographyManifest.CurrentSchemaVersion, mapId, title, description,
+			GeographyManifest.CurrentFormat, GeographyManifest.CurrentSchemaVersion,
+			mapId, title, description,
 			createdUtc.ToUniversalTime(), producerVersion, facts.Ball.Res, facts.Ball.CellIds.Length,
-			SphericalFbmNoise.WorldRadiusKm, facts.Ball.Radius, facts.SeaLevelM, 12, facts.SourceTimeMa,
-			facts.Surface.Projected != null, Array.Empty<MapBlockDescriptor>());
-		return new GeographySnapshot(manifest,
-			new GridSnapshot(facts.Ball.CellIds),
-			new TerrainSnapshot(facts.HeightM, facts.FinalLand, facts.FinalLandFraction, facts.FinalLandmassId,
-				facts.FinalLandmassCount, facts.FinalDistToCoast, facts.FinalDistToLand),
-			CaptureSurface(facts.Surface),
-			CaptureTectonics(facts),
-			CaptureClimate(facts),
-			CaptureHydrology(facts),
-			new QueryIndexSnapshot(facts.SpatialIndex.NearestLandmassId, facts.SpatialIndex.NearestLandmassDistHops,
-				facts.SpatialIndex.NearestRiverCell, facts.SpatialIndex.NearestRiverDistHops));
-	}
-
-	static SurfaceSnapshot CaptureSurface(SurfaceFacts surface)
-	{
-		ProjectedSurfaceSnapshot projected = null;
-		if (surface.Projected != null)
+			PlanetGeometry.PhysicalRadiusKm, facts.Ball.Radius, facts.SeaLevelM, GeographyManifest.MonthsPerYear, Array.Empty<MapBlockDescriptor>());
+		var tectonics = CaptureTectonics(facts);
+		var surface = new SurfaceSnapshot(tectonics.Crust.Type, tectonics.Plates.Select(plate => plate.Omega));
+		var terrain = new TerrainSnapshot(facts.HeightM, facts.FinalLand, facts.FinalLandFraction, facts.FinalLandmassId,
+			facts.FinalLandmassCount, facts.FinalDistToCoast, facts.FinalDistToLand);
+		var index = facts.SpatialIndex;
+		var cells = new SnapshotArray<CellEnvironment>(facts.EnvironmentByCell.Count, destination =>
 		{
-			var source = surface.Projected;
-			var physical = new Double3Snapshot[surface.MotionOmega.Length];
-			for (int i = 0; i < physical.Length; i++)
-			{
-				// 旧地图保留原始双精度角速度，新地图只含用于显示的单精度值。
-				if (surface.PhysicalOmegaFlat != null)
-					physical[i] = new Double3Snapshot(surface.PhysicalOmegaFlat[i * 3],
-						surface.PhysicalOmegaFlat[i * 3 + 1], surface.PhysicalOmegaFlat[i * 3 + 2]);
-				else
-				{
-					Vector3 omega = surface.MotionOmega[i];
-					physical[i] = new Double3Snapshot(omega.X, omega.Y, omega.Z);
-				}
-			}
-			projected = new ProjectedSurfaceSnapshot(
-				source.EmergentFraction, source.LandHeightM, source.WaterHeightM, source.MaterialHeightM,
-				source.OceanicCoverage, SaveNullable(source.OceanAgeMa), physical,
-				source.VolcanicRateKmPerMa, source.EmergentLandFraction);
-		}
-		return new SurfaceSnapshot(surface.SurfaceCrustType, ToFloat3(surface.MotionOmega), projected);
+			for (int i = 0; i < destination.Length; i++) destination[i] = facts.EnvironmentByCell[i];
+		});
+		return new GeographySnapshot(manifest, new GridSnapshot(facts.Ball.CellIds), terrain, surface, tectonics,
+			new EnvironmentSnapshot(cells, facts.Circulation),
+			CaptureHydrology(facts, terrain),
+			new QueryIndexSnapshot(index.NearestLandmassId, index.NearestLandmassDistHops, index.NearestRiverCell, index.NearestRiverDistHops));
 	}
 
 	static TectonicsSnapshot CaptureTectonics(WorldFacts facts)
 	{
 		var plates = facts.Plates.Select(plate => new PlateSnapshot(plate.PlateId, plate.SeedTheta, plate.SeedPhi,
-			new Float3Snapshot(plate.Omega.X, plate.Omega.Y, plate.Omega.Z), plate.Density)).ToArray();
+			new Float3Snapshot(plate.Omega.X, plate.Omega.Y, plate.Omega.Z), plate.Density));
 		var provinces = facts.Crust.Provinces.Select(p =>
-			new CrustProvinceSnapshot(p.Id, p.Type, p.SeedCell, p.SeedPlateId, p.CellCount)).ToArray();
+			new CrustProvinceSnapshot(p.Id, p.Type, p.SeedCell, p.SeedPlateId, p.CellCount));
 		var crust = new CrustSnapshot(facts.Crust.Type, facts.Crust.ProvinceId, provinces);
 		var boundaries = facts.PlateBoundaries;
-		var edges = boundaries.Edges.Select(e => new BoundaryEdgeSnapshot(e.CellA, e.CellB, e.PlateA, e.PlateB)).ToArray();
+		var edges = boundaries.Edges.Select(e => new BoundaryEdgeSnapshot(e.CellA, e.CellB, e.PlateA, e.PlateB));
 		var pairs = boundaries.Pairs.Select(p =>
-			new BoundaryPairSnapshot(p.PlateA, p.PlateB, p.EdgeStart, p.EdgeCount)).ToArray();
+			new BoundaryPairSnapshot(p.PlateA, p.PlateB, p.EdgeStart, p.EdgeCount));
 		var boundaryFields = facts.BoundaryFields;
 		var fields = new BoundaryFieldsSnapshot(boundaryFields.EdgeMotion, boundaryFields.EdgeKind,
 			boundaryFields.EdgeRoleA, boundaryFields.EdgeRoleB);
-		FinalBoundaryFacts final = facts.Surface.Boundaries;
-		var finalBoundary = new FinalBoundarySnapshot(final.SideTypeA, final.SideTypeB, final.Convergence,
-			SaveNullable(final.NormalKmPerMa), SaveNullable(final.ShearKmPerMa));
+		var finalBoundary = CaptureStaticBoundaries(facts);
 		var channels = new List<TectonicInfluenceSnapshot>();
 		foreach (TectonicChannel channel in Enum.GetValues<TectonicChannel>())
 		{
 			TectonicInfluenceField field = facts.Tectonic.Get(channel);
 			var sources = field.Sources.Select(s =>
-				new TectonicSourceSnapshot(s.EdgeIndex, s.SideCell, s.Channel)).ToArray();
+				new TectonicSourceSnapshot(s.EdgeIndex, s.SideCell, s.Channel));
 			channels.Add(new TectonicInfluenceSnapshot(channel, sources, field.DistanceKm, field.SourceIndex));
 		}
 		return new TectonicsSnapshot(plates, crust, facts.PlateOfCell,
@@ -93,85 +65,56 @@ internal static class GeographySnapshotCapture
 			fields, finalBoundary, channels);
 	}
 
-	static ClimateSnapshot CaptureClimate(WorldFacts facts)
-	{
-		return new ClimateSnapshot(
-			facts.PrecipitationMm, FlattenMonthlyScalar(facts.PrecipitationMonthlyMm),
-			facts.TemperatureC, FlattenMonthlyScalar(facts.TemperatureMonthlyC), facts.HotMonthC, facts.ColdMonthC,
-			facts.PressureAnnualHpa, FlattenMonthlyScalar(facts.PressureMonthlyHpa),
-			facts.DryMonthMm, facts.DryMonthIndex,
-			CaptureWind(facts.Wind.Surface, World.Data.Maps.WindKind.Surface),
-			CaptureWind(facts.Wind.Low, World.Data.Maps.WindKind.Low),
-			CaptureWind(facts.Wind.Free, World.Data.Maps.WindKind.Free),
-			ToFloat3Flat(facts.OceanCurrentDirection), facts.OceanCurrentWarmth, facts.OceanCurrentStrength);
-	}
-
-	static WindSetSnapshot CaptureWind(WindSet set, World.Data.Maps.WindKind kind)
-		=> new(kind, FlattenMonthly(set.Monthly), FlattenAnnual(set.Annual), set.AnnualSpeed);
-
-	static float[] FlattenMonthlyScalar(float[][] monthly)
-	{
-		int months = monthly.Length;
-		int cells = months == 0 ? 0 : monthly[0].Length;
-		var flattened = new float[checked(months * cells)];
-		for (int month = 0; month < months; month++)
-			for (int cell = 0; cell < cells; cell++)
-				flattened[month * cells + cell] = monthly[month][cell];
-		return flattened;
-	}
-
-	static float[] ToFloat3Flat(Vector3[] values)
-	{
-		var flattened = new float[checked(values.Length * 3)];
-		for (int i = 0; i < values.Length; i++)
-		{
-			flattened[i * 3] = values[i].X;
-			flattened[i * 3 + 1] = values[i].Y;
-			flattened[i * 3 + 2] = values[i].Z;
-		}
-		return flattened;
-	}
-
-	static HydrologySnapshot CaptureHydrology(WorldFacts facts)
+	static HydrologySnapshot CaptureHydrology(WorldFacts facts, TerrainSnapshot terrain)
 	{
 		RiverNetwork rivers = facts.Rivers;
-		HydrologyRoutingSurface routing = rivers.Routing;
-		var routingSnapshot = new HydrologyRoutingSnapshot(routing.UsedFill, routing.RoutingHeightM,
-			routing.FillDepthM, routing.DepressionCount, routing.MaxFillDepthM, routing.FilledCellCount);
+		// 当前静态地图以地形高程为河床，不填洼。仅在编码时构造零深度列。
+		var routingSnapshot = new HydrologyRoutingSnapshot(false, terrain.HeightM,
+			new SnapshotArray<float>(terrain.HeightM.Count), rivers.DepressionCount, 0, 0);
 		var riversSnapshot = new RiversSnapshot(rivers.Downstream, rivers.FlowAccum, rivers.FlowAccumKm2,
-			rivers.IsRiver, rivers.SinkCount, rivers.RunoffAccum, rivers.RunoffAccumKm3, rivers.RunoffThreshold,
-			rivers.RiverThresholdKm2, routingSnapshot, rivers.MonthlyDischargeM3s.SelectMany(month => month));
+			rivers.IsRiver, rivers.SinkCount, rivers.RunoffAccumKm3,
+			routingSnapshot, rivers.SeasonalRunoffKm3);
 
 		RiverGraph graph = facts.RiverTopology;
 		var topology = new RiverTopologySnapshot(graph.DownstreamRiver, graph.UpstreamCount, graph.NodeKind,
-			graph.AccumMm, graph.RiverCellCount, graph.SourceCount, graph.ConfluenceCount, graph.OutletCount,
-			graph.Sources, graph.Outlets);
+			graph.RiverCellCount, graph.SourceCount, graph.ConfluenceCount, graph.OutletCount,
+			graph.Sources, graph.Outlets, graph.MainInflow);
 
 		RiverGeometry lines = facts.RiverLines;
+		if (lines.LineCells.Count != lines.Lines.Count)
+			throw new InvalidOperationException("河线与格序列数量不一致");
 		var offsets = new int[lines.LineCells.Count + 1];
-		var cells = new List<int>();
-		var points = new List<float>();
 		for (int line = 0; line < lines.LineCells.Count; line++)
 		{
-			offsets[line] = cells.Count;
-			cells.AddRange(lines.LineCells[line]);
-			foreach (Vector3 point in lines.Lines[line])
-			{
-				points.Add(point.X);
-				points.Add(point.Y);
-				points.Add(point.Z);
-			}
+			if (lines.Lines[line].Length != lines.LineCells[line].Length)
+				throw new InvalidOperationException($"第 {line} 条河线的顶点数与格数不一致");
+			offsets[line + 1] = checked(offsets[line] + lines.LineCells[line].Length);
 		}
-		offsets[offsets.Length - 1] = cells.Count;
+		var cells = new SnapshotArray<int>(offsets[^1], destination =>
+		{
+			for (int line = 0; line < lines.LineCells.Count; line++)
+				lines.LineCells[line].AsSpan().CopyTo(destination[offsets[line]..]);
+		});
+		var points = new SnapshotArray<float>(checked(offsets[^1] * 3), destination =>
+		{
+			int index = 0;
+			foreach (var line in lines.Lines)
+			foreach (var point in line)
+			{
+				destination[index++] = point.X;
+				destination[index++] = point.Y;
+				destination[index++] = point.Z;
+			}
+		});
 		var riverLines = new RiverLinesSnapshot(lines.SourceRes, offsets, cells, points, lines.LineOutlet);
 
 		BasinGraph basins = facts.Basins;
 		var basinSnapshot = new BasinsSnapshot(basins.BasinId, basins.TerminalCell, basins.TerminatesAtOcean,
-			basins.BasinCount, basins.Kind, basins.Outlet, basins.Area, basins.AreaKm2, basins.AccumMm,
+			basins.BasinCount, basins.Kind, basins.Outlet, basins.Area, basins.AreaKm2,
 			basins.OceanBasinCount, basins.EndorheicBasinCount);
 
 		LakeState lakes = facts.Lakes;
-		var lakeSnapshot = new LakesSnapshot(lakes.LakeCount, lakes.DepressionIdOf, lakes.BasinIdOf,
+		var lakeSnapshot = new LakesSnapshot(lakes.LakeCount, lakes.BasinIdOf,
 			lakes.LakeOfBasin, lakes.SurfaceElevationM, lakes.AreaKm2, lakes.VolumeKm3,
 			lakes.SpillElevationM, lakes.OutletCell);
 
@@ -183,48 +126,20 @@ internal static class GeographySnapshotCapture
 		return new HydrologySnapshot(riversSnapshot, topology, riverLines, basinSnapshot, lakeSnapshot, waterSnapshot);
 	}
 
-	static NullableFloat64Snapshot SaveNullable(IReadOnlyList<double?> values)
+	static FinalBoundarySnapshot CaptureStaticBoundaries(WorldFacts facts)
 	{
-		var validity = new byte[values.Count];
-		var actual = new double[values.Count];
-		for (int i = 0; i < values.Count; i++)
+		var edges = facts.PlateBoundaries.Edges;
+		var sideA = new CrustType[edges.Length];
+		var sideB = new CrustType[edges.Length];
+		var convergence = new ConvergenceKind[edges.Length];
+		for (int i = 0; i < edges.Length; i++)
 		{
-			if (!values[i].HasValue) continue;
-			validity[i] = 1;
-			actual[i] = values[i].Value;
+			sideA[i] = facts.Crust.Type[edges[i].CellA];
+			sideB[i] = facts.Crust.Type[edges[i].CellB];
+			convergence[i] = FinalBoundarySnapshot.StaticConvergence(facts.BoundaryFields.EdgeKind[i], sideA[i], sideB[i]);
 		}
-		return new NullableFloat64Snapshot(validity, actual);
-	}
-
-	static Float3Snapshot[] ToFloat3(Vector3[] values)
-		=> values.Select(value => new Float3Snapshot(value.X, value.Y, value.Z)).ToArray();
-
-	static float[] FlattenMonthly(Vector3[][] monthly)
-	{
-		int months = monthly.Length;
-		int cells = months == 0 ? 0 : monthly[0].Length;
-		var flattened = new float[checked(months * cells * 3)];
-		for (int month = 0; month < months; month++)
-			for (int cell = 0; cell < cells; cell++)
-			{
-				Vector3 value = monthly[month][cell];
-				int index = (month * cells + cell) * 3;
-				flattened[index] = value.X;
-				flattened[index + 1] = value.Y;
-				flattened[index + 2] = value.Z;
-			}
-		return flattened;
-	}
-
-	static float[] FlattenAnnual(Vector3[] annual)
-	{
-		var flattened = new float[checked(annual.Length * 3)];
-		for (int i = 0; i < annual.Length; i++)
-		{
-			flattened[i * 3] = annual[i].X;
-			flattened[i * 3 + 1] = annual[i].Y;
-			flattened[i * 3 + 2] = annual[i].Z;
-		}
-		return flattened;
+		// 静态地图没有真实速率，两列使用同一份不可变空值掩码。
+		var missing = new NullableFloat64Snapshot(new SnapshotArray<byte>(edges.Length), new SnapshotArray<double>(edges.Length));
+		return new FinalBoundarySnapshot(sideA, sideB, convergence, missing, missing);
 	}
 }

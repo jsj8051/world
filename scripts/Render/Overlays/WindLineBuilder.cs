@@ -5,47 +5,44 @@ using World.Logic;
 
 namespace World.Render;
 
-/// <summary>从固定的风层与月份生成风丝，风速和配色共用底图的读数。</summary>
+/// <summary>从固定的风层与月份生成风丝，用实际风速控制各段疏密。</summary>
 internal sealed class WindLineBuilder(WorldFacts facts, int month, WindKind kind, CancellationToken token)
 	: FlowLineBuilder(facts.Ball, token)
 {
 	float[] _strength;
+	internal static readonly Color LineColor = new(0.93f, 0.97f, 1f);
 	protected override int SeedCount => 5200;
 	protected override float MinSpeedMul => 0.35f;
 	protected override float FilledSpeed => 0.08f;
 	protected override float MinSeedSpeed => 0.30f;
-	protected override float BaseWidthPx => 1.4f;
-	protected override float WidthPerStrengthPx => 0.8f;
 
-	/// <summary>风丝用显示风速（与底色同一个取数口），不用采样出的积分速度。</summary>
-	float FieldStrength(int cell) => Mathf.Clamp(_strength[Math.Clamp(cell, 0, _strength.Length - 1)], 0f, 1f);
+	/// <summary>按固定的 0–1 风速计算保留比例。平方根曲线让弱风区仍可辨认，静风不画。</summary>
+	internal static float DensityAt(float speed) => MathF.Sqrt(Math.Clamp(speed, 0f, 1f));
 
-	/// <summary>风速 → 近白色；强风更亮。速度本身由底图色带表达。</summary>
-	protected override Color ColorAt(int cell, float strength)
-		=> new Color(0.93f, 0.97f, 1f) * (0.70f + 0.30f * FieldStrength(cell));
+	protected override Func<FlowPoint, FlowStyle> CaptureStyle()
+	{
+		var speeds = _strength;
+		return point => new FlowStyle(LineColor, 1.65f, DensityAt(speeds[point.Cell]));
+	}
 
-	protected override float WidthAt(int cell, float strength)
-		=> BaseWidthPx + WidthPerStrengthPx * FieldStrength(cell);
-
-	internal override RibbonMeshData Build()
+	protected override bool PrepareField()
 	{
 		var set = facts.Wind.Get(kind);
-		var wind = month <= 0 ? set.Annual
-			: month <= set.MonthCount ? set.Monthly[month - 1] : null;
-		if (wind == null || wind.Length != CellDirs.Length) return null;
-		Land = new bool[CellDirs.Length];
-		_strength = new float[CellDirs.Length];
-		var directions = new Vector3[CellDirs.Length];
+		if (month < 0 || month > set.MonthCount) return false;
+		var wind = set.VectorsAt(month);
+		var annualSpeed = month == 0 ? set.AnnualSpeed : null;
+		_strength = Workspace.WindStrength;
+		// 第一遍平滑写入独立数组，第二遍才覆盖原始方向。
+		var directions = Workspace.Directions;
 		for (int i = 0; i < wind.Length; i++)
 		{
 			if ((i & 2047) == 0) Cancellation.ThrowIfCancellationRequested();
 			float len = wind[i].Length();
-			// 几何方向仍取物理风矢；速度/颜色用显示风速（与底色同一个取数口）。
-			_strength[i] = Mathf.Clamp(set.SpeedAt(month, i), 0f, 1f);
-			if (len > 1e-4f) directions[i] = wind[i] / len;
+			_strength[i] = Mathf.Clamp(annualSpeed?[i] ?? len, 0f, 1f);
+			directions[i] = len > WindMode.DirectionThreshold ? wind[i] / len : default;
 		}
 
 		BuildField(directions, _strength);
-		return BuildMesh(BuildLines());
+		return true;
 	}
 }

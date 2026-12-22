@@ -37,13 +37,6 @@ public partial class MapLibraryView : Control, IMapCatalogActions
 		return page;
 	}
 
-	/// <summary>注入测试或自定义存档库；默认使用游戏存档目录。</summary>
-	internal void SetRepository(IGeographyMapCatalog repository)
-		=> _repository = repository ?? throw new ArgumentNullException(nameof(repository));
-
-	/// <summary>注入测试或自定义页面动作；默认由本页面处理导航。</summary>
-	internal void SetActions(IMapCatalogActions actions) => _actions = actions;
-
 	public override void _Ready()
 	{
 		_catalog = this.Require<MapCatalogPanel>(CatalogPath, nameof(CatalogPath));

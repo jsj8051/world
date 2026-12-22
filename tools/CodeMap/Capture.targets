@@ -1,0 +1,12 @@
+<Project>
+  <!-- 只由分析命令导入，记录当前项目实际编译输入。 -->
+  <Target Name="CaptureCodeMap" AfterTargets="CoreCompile">
+    <PropertyGroup>
+      <Manifest>$(CodeMapDir)/$(MSBuildProjectName)</Manifest>
+    </PropertyGroup>
+    <WriteLinesToFile File="$(Manifest).sources" Lines="@(Compile->'%(FullPath)')" Overwrite="true" />
+    <WriteLinesToFile File="$(Manifest).references" Lines="@(ReferencePath->'%(FullPath)')" Overwrite="true" />
+    <WriteLinesToFile File="$(Manifest).symbols" Lines="$(DefineConstants)" Overwrite="true" />
+    <WriteLinesToFile File="$(Manifest).language" Lines="$(LangVersion)" Overwrite="true" />
+  </Target>
+</Project>

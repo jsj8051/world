@@ -12,7 +12,7 @@ public sealed class FileSaveComponent<TData>
 	public FileSaveComponent(IFileStorage<TData> storage, string gameRootDirectory)
 	{
 		_storage = storage ?? throw new ArgumentNullException(nameof(storage));
-		_gameRootDirectory = RootRelativePath.NormalizeRoot(gameRootDirectory);
+		_gameRootDirectory = RootRelativePath.NormalizeAbsolute(gameRootDirectory);
 	}
 
 	/// <summary>写入调用方数据并返回规范化的游戏根目录相对路径。</summary>

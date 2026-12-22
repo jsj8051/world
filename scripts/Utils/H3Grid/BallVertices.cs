@@ -1,7 +1,8 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
+using System.Threading;
 using Godot;                 // 仅 Vector3 结构体（纯值类型）；测试宿主可用
+using World.Utils;
 using World.Utils.H3;
 
 namespace World.H3Grid;
@@ -9,25 +10,63 @@ namespace World.H3Grid;
 /// <summary>
 /// H3 球壳的顶点侧（"角"）：唯一顶点表、球面坐标、id → 下标反查。三者同生共死，
 /// <see cref="Ball"/> 是唯一构造者与持有者；本类只做内聚，不解耦——消费者本来也都经 <see cref="Ball"/> 拿到它们。
-/// <para>顶点数是派生量（2N−4，由格角点去重而来），只能从 H3 角点查得，故由 Ball 灌入，本类不自算。</para>
+/// <para>完整球壳有 2N−4 个顶点。按实际 H3 角点去重、排序，不依赖输入格序。</para>
 /// </summary>
 public sealed class BallVertices
 {
 	/// <summary>全部唯一顶点 id（升序——排序保证网格可复现）。</summary>
-	public ulong[] Ids { get; }
+	public ReadOnlyColumn<ulong> Ids { get; }
 
 	/// <summary>顶点球面坐标（与 <see cref="Ids"/> 一一对应；半径 = <c>Ball.Radius</c> 同尺度）。</summary>
-	public Vector3[] Positions { get; }
+	public ReadOnlyColumn<Vector3> Positions { get; }
 
 	readonly Dictionary<ulong, int> _idToIndex;
 
-	/// <param name="ids">升序的唯一顶点 id（由 <c>Ball</c> 去重后灌入）。</param>
-	/// <param name="radius">球半径（与格心同尺度）。</param>
-	internal BallVertices(ulong[] ids, float radius)
+	internal static BallVertices Build(ulong[] cellIds, float radius, CancellationToken cancellation)
 	{
-		Ids = ids ?? throw new ArgumentNullException(nameof(ids));
-		Positions = ids.Select(v => World.Utils.CoordUtil.LatLngToSphere(H3.VertexToLatLng(v), radius)).ToArray();
-		_idToIndex = ids.Select((id, i) => (id, i)).ToDictionary(t => t.id, t => t.i);
+		// 分批读取，每格独占六个槽，五边形末尾补空。复用暂存区，避免全图同时驻留六份角点。
+		const int batchSize = 65536;
+		var slots = new ulong[6 * Math.Min(cellIds.Length, batchSize)];
+		var unique = new HashSet<ulong>(Math.Max(0, 2 * cellIds.Length - 4));
+		for (int first = 0; first < cellIds.Length; first += batchSize)
+		{
+			int count = Math.Min(batchSize, cellIds.Length - first);
+			BackgroundParallelism.ForRanges(count, 2048, cancellation, (start, end) =>
+			{
+				var buffer = new ulong[6];
+				for (int i = start; i < end; i++)
+				{
+					var ids = H3.ReadCellVertices(cellIds[first + i], buffer);
+					ids.CopyTo(slots.AsSpan(6 * i, 6));
+					if (ids.Length == 5) slots[6 * i + 5] = H3.Null;
+				}
+			});
+			for (int i = 0; i < 6 * count; i++)
+				if (slots[i] != H3.Null) unique.Add(slots[i]);
+		}
+		cancellation.ThrowIfCancellationRequested();
+		var sorted = new ulong[unique.Count];
+		unique.CopyTo(sorted);
+		Array.Sort(sorted);
+		return new BallVertices(sorted, radius, cancellation);
+	}
+
+	BallVertices(ulong[] ids, float radius, CancellationToken cancellation)
+	{
+		Ids = ReadOnlyColumn.Own(ids);
+		var positions = new Vector3[ids.Length];
+		BackgroundParallelism.ForRanges(ids.Length, 4096, cancellation, (start, end) =>
+		{
+			for (int i = start; i < end; i++)
+				positions[i] = CoordUtil.LatLngToSphere(H3.VertexToLatLng(ids[i]), radius);
+		});
+		Positions = ReadOnlyColumn.Own(positions);
+		_idToIndex = new Dictionary<ulong, int>(ids.Length);
+		for (int i = 0; i < ids.Length; i++)
+		{
+			if ((i & 4095) == 0) cancellation.ThrowIfCancellationRequested();
+			_idToIndex.Add(ids[i], i);
+		}
 	}
 
 	public int Count => Ids.Length;

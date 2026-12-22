@@ -11,7 +11,7 @@ internal static class MapGeologyTests
 	{
 		var types = new[] { CrustType.Oceanic, CrustType.Continental };
 		var motion = new[] { new Float3Snapshot(1, 2, 3), new Float3Snapshot(4, 5, 6) };
-		var surface = new SurfaceSnapshot(types, motion, null);
+		var surface = new SurfaceSnapshot(types, motion);
 		types[0] = CrustType.Continental;
 		motion[0] = default;
 		CrustType[] copy = surface.SurfaceCrustType.ToArray();
@@ -21,45 +21,14 @@ internal static class MapGeologyTests
 			"Surface must own frozen copies of inputs and returned arrays.");
 	}
 
-	public static void ProjectedSurfacePreservesAllFactsAndNullAge()
-	{
-		SurfaceSnapshot surface = Surface(Projected());
-		surface.Validate(2, 2);
-		ProjectedSurfaceSnapshot projected = surface.Projected;
-		Program.True(projected.OceanAgeMa[0] == null && projected.OceanAgeMa[1] == 0,
-			"A masked age is null, distinct from a valid zero age.");
-		Program.True(projected.MaterialHeightM[0] == 125 && projected.LandHeightM[0] == 300 && projected.WaterHeightM[0] == -20,
-			"Mixed coast and material heights must remain separate facts.");
-		Program.True(projected.OceanicCoverage[0] == 0.375 && projected.EmergentFraction[0] == 0.5f && projected.EmergentLandFraction == 0.234567890123,
-			"Aggregate emergent fraction is preserved, not recomputed from cell values.");
-		Program.True(projected.PhysicalOmegaRadPerMa[0].X == 1.000000000001 && projected.VolcanicRateKmPerMa[1] == 0.25,
-			"Physical f64 motion and volcanic rates must retain their source precision.");
-	}
-
 	public static void SurfaceRejectsMissingGroupMembersShapesAndUnknownCrust()
 	{
-		Program.Throws(() => new ProjectedSurfaceSnapshot(new float[2], new float[2], new float[2], new float[2], new double[2],
-			null, new Double3Snapshot[2], new double[2], 0), "A projected group cannot omit the age column.");
-		Program.Throws(() => new SurfaceSnapshot(new[] { CrustType.Oceanic }, new Float3Snapshot[2], null).Validate(2, 2),
-			"Surface cell shapes must match N.");
-		Program.Throws(() => new SurfaceSnapshot(new CrustType[2], new Float3Snapshot[1], null).Validate(2, 2),
-			"Surface motion shape must match P.");
-		Program.Throws(() => new SurfaceSnapshot(new[] { (CrustType)255, CrustType.Oceanic }, new Float3Snapshot[2], null).Validate(2, 2),
-			"Unknown final surface crust must be rejected.");
-		Program.Throws(() => Surface(Projected(landHeight: new[] { float.NaN, 0f })).Validate(2, 2),
-			"Projected height must be finite.");
-	}
-
-	public static void SurfaceRejectsOutOfRangeFactsAndMotionMismatch()
-	{
-		Program.Throws(() => Surface(Projected(emergent: new[] { 1.01f, 0f })).Validate(2, 2), "Emergent fraction must be in [0,1].");
-		Program.Throws(() => Surface(Projected(coverage: new[] { 0d, double.PositiveInfinity })).Validate(2, 2), "Oceanic coverage must be finite in [0,1].");
-		Program.Throws(() => Surface(Projected(volcanic: new[] { 0d, -0.1 })).Validate(2, 2), "Volcanic rate cannot be negative.");
-		Program.Throws(() => Surface(Projected(aggregate: 1.01)).Validate(2, 2), "Aggregate emergent fraction must be in [0,1].");
-		Program.Throws(() => new SurfaceSnapshot(new CrustType[2], new Float3Snapshot[2], Projected()).Validate(2, 2),
-			"Display omega must exactly match conversion of physical f64 omega to f32.");
-		Program.Throws(() => new SurfaceSnapshot(new CrustType[2], new[] { new Float3Snapshot(float.PositiveInfinity, 0, 0), default }, null).Validate(2, 2),
-			"Effective display motion must be finite.");
+		Program.Throws(() => new SurfaceSnapshot([CrustType.Oceanic], new Float3Snapshot[2]).Validate(2, 2),
+			"壳型必须逐格对齐");
+		Program.Throws(() => new SurfaceSnapshot([(CrustType)255], new Float3Snapshot[1]).Validate(1, 1),
+			"拒绝未知壳型");
+		Program.Throws(() => new SurfaceSnapshot([CrustType.Oceanic], [new Float3Snapshot(float.NaN, 0, 0)]).Validate(1, 1),
+			"运动方向必须有限");
 	}
 
 	public static void NullableGeologyColumnsValidateMasksAndActiveValues()
@@ -74,8 +43,6 @@ internal static class MapGeologyTests
 		Program.Throws(() => new NullableFloat64Snapshot(new byte[] { 2 }, new[] { 0d }).Validate(1, "test.mask"), "Mask codes other than 0/1 must be rejected.");
 		Program.Throws(() => new NullableFloat64Snapshot(new byte[] { 1 }, new[] { double.NaN }).Validate(1, "test.value"), "Active nullable values must be finite.");
 		Program.Throws(() => new NullableFloat64Snapshot(new byte[] { 1 }, Array.Empty<double>()).Validate(1, "test.shape"), "Mask and payload shapes must agree.");
-		Program.Throws(() => Surface(Projected(age: new NullableFloat64Snapshot(new byte[] { 0, 1 }, new[] { 0d, -1d }))).Validate(2, 2),
-			"Valid ocean age cannot be negative.");
 	}
 
 	public static void TectonicsPreservesOrderingAndAllowsMovedProvinceSeed()
@@ -189,15 +156,6 @@ internal static class MapGeologyTests
 		Program.Throws(() => MapGeologyWire.ToConvergenceKind((ConvergenceKind)255), "Unknown convergence enum values must be rejected.");
 		Program.Throws(() => MapGeologyWire.ToTectonicChannel((TectonicChannel)255), "Unknown channel enum values must be rejected.");
 	}
-
-	static SurfaceSnapshot Surface(ProjectedSurfaceSnapshot projected) => new(new[] { CrustType.Continental, CrustType.Oceanic },
-		new[] { new Float3Snapshot(1, 2, 3), new Float3Snapshot(4, 5, 6) }, projected);
-
-	static ProjectedSurfaceSnapshot Projected(float[] emergent = null, float[] landHeight = null, double[] coverage = null,
-		NullableFloat64Snapshot age = null, double[] volcanic = null, double aggregate = 0.234567890123)
-		=> new(emergent ?? new[] { 0.5f, 0f }, landHeight ?? new[] { 300f, -100f }, new[] { -20f, -2000f }, new[] { 125f, -2500f },
-			coverage ?? new[] { 0.375, 1d }, age ?? new NullableFloat64Snapshot(new byte[] { 0, 1 }, new[] { 0d, 0d }),
-			new[] { new Double3Snapshot(1.000000000001, 2, 3), new Double3Snapshot(4, 5, 6) }, volcanic ?? new[] { 0d, 0.25 }, aggregate);
 
 	static TectonicsSnapshot Tectonics(int cellCount = 2, PlateSnapshot[] plates = null, CrustSnapshot crust = null,
 		int[] plateOfCell = null, PlateBoundariesSnapshot boundaries = null, BoundaryFieldsSnapshot fields = null,

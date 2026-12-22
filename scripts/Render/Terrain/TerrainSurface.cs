@@ -1,24 +1,34 @@
 using System;
 using Godot;
-using World.H3Grid;
 using World.Utils;
 
 namespace World.Render;
 
-/// <summary>每个相邻格心三元组构成一个三角面。所有面共享格心顶点，跨基格和极点连续。</summary>
+/// <summary>借用查看器的格心网格，世界事实变化时只更新地形纹理。</summary>
 internal sealed partial class TerrainSurface : MeshInstance3D
 {
 	readonly ShaderMaterial _material;
 	ImageTexture _texture;
 
-	internal TerrainSurface(Ball ball, int[] indices)
+	internal TerrainSurface(ArrayMesh mesh)
 	{
 		Name = "NaturalTerrain";
 		CastShadow = ShadowCastingSetting.Off;
 		if (!ShaderMaterialFactory.TryCreate("res://shaders/natural_terrain.gdshader", "[TERRAIN]", out _material))
+		{
 			throw new InvalidOperationException("无法加载地形材质。");
+		}
 		MaterialOverride = _material;
-		Mesh = BuildSphere(ball, indices);
+		Mesh = mesh;
+	}
+
+	internal void SetDetail(TerrainSurfaceRule rule, MapZoomBlend zoom)
+	{
+		_material.SetShaderParameter("coast_detail", rule.Coast.Sample(zoom));
+		_material.SetShaderParameter("relief_detail", rule.Relief.Sample(zoom));
+		_material.SetShaderParameter("vegetation_detail", rule.Vegetation.Sample(zoom));
+		_material.SetShaderParameter("regional_detail", rule.RegionalTexture.Sample(zoom));
+		_material.SetShaderParameter("local_detail", rule.LocalTexture.Sample(zoom));
 	}
 
 	internal void Upload(MapTextureData fields)
@@ -28,18 +38,16 @@ internal sealed partial class TerrainSurface : MeshInstance3D
 		else
 		{
 			_texture = ImageTexture.CreateFromImage(image);
-			_material.SetShaderParameter("terrain_fields", _texture);
+			using Variant terrain = _texture;
+			_material.SetShaderParameter("terrain_fields", terrain);
 		}
 	}
 
-	static ArrayMesh BuildSphere(Ball ball, int[] indices)
+	internal void ReleaseResources()
 	{
-		using var arrays = new Godot.Collections.Array();
-		arrays.Resize((int)Godot.Mesh.ArrayType.Max);
-		arrays[(int)Godot.Mesh.ArrayType.Vertex] = ball.CellCenters;
-		arrays[(int)Godot.Mesh.ArrayType.Index] = indices;
-		var mesh = new ArrayMesh();
-		mesh.AddSurfaceFromArrays(Godot.Mesh.PrimitiveType.Triangles, arrays);
-		return mesh;
+		Mesh = null;
+		MaterialOverride = null;
+		_material.Dispose();
+		_texture?.Dispose();
 	}
 }

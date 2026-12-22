@@ -7,6 +7,7 @@ using World.Utils.H3;
 using Godot;
 using World.H3Grid;
 using World.Render;
+using World.Utils;
 
 namespace World.Tests;
 
@@ -30,6 +31,31 @@ internal static class TerrainTopologyTests
 				Program.True(edges.Contains((b, a)), "球面接缝出现开口");
 			Program.True(ball.CellIds.Length - edges.Count / 2 + triangles.Length / 3 == 2, "球面欧拉特征错误");
 		}
+	}
+
+	internal static void TerrainBatchesPreserveCellAddresses()
+	{
+		var ids = new Ball(3, 2f).CellIds.ToArray();
+		Array.Reverse(ids);
+		var ball = new Ball(3, 2f, ids);
+		var expected = TerrainTopology.Triangulate(ball);
+		var parts = TerrainMeshData.Build(ball, default);
+		Program.True(parts.Length > 1, "样本必须跨越多个地形批次");
+		int width = MapTextureData.CellSize(ids.Length).Width;
+		int cursor = 0;
+		foreach (var part in parts)
+		{
+			Program.True(part.Positions.Length <= TerrainMeshData.VertexLimit && part.Indices.Length % 3 == 0,
+				"地形批次超出顶点上限或截断了三角面");
+			foreach (int local in part.Indices)
+			{
+				var texel = part.Texels[local];
+				int cell = expected[cursor++];
+				Program.True(texel.X == cell % width && texel.Y == cell / width && part.Positions[local] == ball.CellCenters[cell],
+					"跨批次格心、纹素或三角形绕序发生变化");
+			}
+		}
+		Program.True(cursor == expected.Length, "拆分后遗漏了地形三角面");
 	}
 
 	internal static void CellSurfaceMatchesSelection()
@@ -66,13 +92,13 @@ internal static class TerrainTopologyTests
 	internal static void WaterSurfacesFollowWorldFacts()
 	{
 		var facts = StaticWorldGenerator.Generate(new Ball(2, 2f), new WorldSpec { Seed = 42, Layout = ContinentLayout.Earthlike }).Facts;
-		var originalHeight = (float[])facts.HeightM.Clone();
-		var originalFlow = (int[])facts.Rivers.Downstream.Clone();
+		var originalHeight = facts.HeightM.ToArray();
+		var originalFlow = facts.Rivers.Downstream.ToArray();
 		int mouths = 0;
 		for (int i = 0; i < facts.Ball.CellIds.Length; i++)
 		{
 			var sample = TerrainSample.Read(facts, i);
-			bool water = !facts.BiomeByCell[i].HasValue;
+			bool water = !facts.FinalLand[i] || facts.EnvironmentByCell[i].Terrain == Landform.Lake;
 			Program.True((sample.Shore < 0) == water && sample.Lake == (water && facts.FinalLand[i]),
 				"格心的水陆属性发生变化");
 			float surface = sample.Lake
@@ -81,9 +107,9 @@ internal static class TerrainTopologyTests
 			Program.True(sample.Height == facts.HeightM[i] - surface && float.IsFinite(sample.Shade), "相对水面的高差或坡向错误");
 			if (facts.RiverTopology.NodeKind[i] != (int)RiverGraph.RiverNodeKind.Outlet) continue;
 			var outlet = new[] { i };
-			var path = new RiverDisplayPath(facts, outlet);
+			var path = new RiverDisplayPath(facts, new ReadOnlyRow<int>(outlet));
 			int next = originalFlow[i];
-			if (!water && next >= 0 && !facts.BiomeByCell[next].HasValue)
+			if (!water && next >= 0 && (!facts.FinalLand[next] || facts.EnvironmentByCell[next].Terrain == Landform.Lake))
 			{
 				mouths++;
 				Program.True(path.Cells.Length == 2 && path.Cells[1] == next && path.Water[0] == 0f &&
@@ -99,7 +125,7 @@ internal static class TerrainTopologyTests
 	internal static void ChannelAnchorsStayFixed()
 	{
 		Vector3[] anchors = { Vector3.Up, new Vector3(0.01f, 1f, 0).Normalized(), new Vector3(0.02f, 1f, 0.008f).Normalized() };
-		RiverPresentationSpline.Sample(anchors, out var path, out var segments);
+		RiverPresentationSpline.Sample(anchors, null, null, out var path, out var segments);
 		for (int i = 0; i < path.Length; i++)
 		{
 			int segment = segments[i];

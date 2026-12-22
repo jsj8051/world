@@ -12,22 +12,17 @@ namespace World.Utils
 	// 是均方叠加），「层数」这个旋钮会偷偷改振幅；均方根归一让振幅与层数解耦，层数只加细节。
 	//
 	// 用 3D 噪声采样单位球方向而非经纬 2D：2D 在 ±180° 经线有接缝、两极被拉伸。
-	// 频率口径 = 基波长（km）：采样点 = 单位方向 × (WorldRadiusKm / 基波长) ⇒ 换 res 不改场。
+	// 频率口径 = 基波长（km）：采样点 = 单位方向 × (CoordUtil.EarthRadiusKm / 基波长) ⇒ 换 res 不改场。
 	//
 	// 不用 Godot 的 FastNoiseLite：引擎类型，纯 .NET 测试宿主里构造会 access violation 崩掉整个进程。
 	// 确定性：晶格整数哈希 + 每倍频种子偏移，不消耗 rng、与调用顺序无关。
 	public sealed class SphericalFbmNoise
 	{
-		/// <summary>世界半径（km）——球面上「多少 km」的唯一换算口（噪声波长、<c>SpatialScale</c> 的面积 / 距离都经它）。
-		/// 地球尺度：R = 6,371 km，res4 共 288,122 格 ⇒ 每格 1,770 km²、邻格中心距 46.5 km。
-		/// 本类零引擎 / 零业务依赖，故自带这份常量；改「每格多大」就改这里。</summary>
-		public const float WorldRadiusKm = 6371f;
-
 		readonly int _seed;
 		readonly int _octaves;
 		readonly float _lacunarity;
 		readonly float _gain;
-		readonly float _baseScale;       // 单位方向 → 噪声空间半径 = WorldRadiusKm / 基波长
+		readonly float _baseScale;       // 单位方向 → 噪声空间半径 = CoordUtil.EarthRadiusKm / 基波长
 		readonly float _normalization;   // 1 / √Σgain²ⁱ
 		readonly float _ridgedNorm;      // 1 / Σgainⁱ
 
@@ -50,7 +45,7 @@ namespace World.Utils
 			_octaves = Math.Clamp(octaves, 1, 12);
 			_lacunarity = lacunarity;
 			_gain = gain;
-			_baseScale = WorldRadiusKm / baseWavelengthKm;
+			_baseScale = CoordUtil.EarthRadiusKm / baseWavelengthKm;
 			double squareSum = 0, amplitudeSum = 0, amplitude = 1;
 			for (int o = 0; o < _octaves; o++)
 			{
@@ -105,14 +100,6 @@ namespace World.Utils
 				amplitude *= _gain;
 			}
 			return sum * _ridgedNorm;
-		}
-
-		/// <summary>批量取值（同 <see cref="Sample"/> 逐元素调用；顺序无关）。</summary>
-		public float[] SampleAll(Vector3[] unitDirections)
-		{
-			var values = new float[unitDirections.Length];
-			for (int i = 0; i < values.Length; i++) values[i] = Sample(unitDirections[i]);
-			return values;
 		}
 
 		// Perlin 3D（经典 12 向梯度表）

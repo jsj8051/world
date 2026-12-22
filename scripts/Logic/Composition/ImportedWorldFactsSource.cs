@@ -4,12 +4,12 @@ namespace World.Logic;
 
 internal sealed class ImportedWorldFactsSource : IWorldFactsSource
 {
-	public GeographySnapshot Snapshot { get; }
+	public string Title { get; }
 	public WorldFacts Facts { get; }
 
 	internal ImportedWorldFactsSource(GeographySnapshot snapshot, WorldFacts facts)
 	{
-		Snapshot = MapStructure.Present(snapshot, "imported.snapshot");
+		Title = MapStructure.Present(snapshot, "imported.snapshot").Manifest.Title;
 		Facts = MapStructure.Present(facts, "imported.facts");
 		MapStructure.Require(facts.Ball.Res == snapshot.Manifest.H3Resolution
 			&& facts.Ball.Radius == snapshot.Manifest.RenderRadius, "imported.facts.grid",

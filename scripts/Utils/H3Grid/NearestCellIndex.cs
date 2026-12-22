@@ -1,6 +1,6 @@
 using System;
-using System.Collections.Generic;
 using Godot;
+using World.Utils;
 
 namespace World.H3Grid;
 
@@ -14,22 +14,31 @@ public sealed class NearestCellIndex
 {
 	const int BucketLat = 128, BucketLon = 256;
 
-	readonly Vector3[] _dirs;
-	readonly int[][] _neighbors;
-	readonly int[][] _buckets;
+	readonly ReadOnlyColumn<Vector3> _dirs;
+	readonly ReadOnlyColumn<ReadOnlyRow<int>> _neighbors;
+	readonly int[] _offsets = new int[BucketLat * BucketLon + 1];
+	readonly int[] _cells;
 
 	public NearestCellIndex(Ball ball)
 	{
 		if (ball == null) throw new ArgumentNullException(nameof(ball));
 		_dirs = ball.CellDirs;
 		_neighbors = ball.CellNeighbors;
-		_buckets = BuildBuckets(_dirs);
+		_cells = new int[_dirs.Length];
+		// 桶的累计末端倒着填回起点，保持同桶格序及距离相等时的取舍规则。
+		var geo = ball.Geo;
+		for (int i = 0; i < geo.Count; i++) _offsets[BucketAt(i)]++;
+		for (int i = 1; i < _offsets.Length; i++) _offsets[i] += _offsets[i - 1];
+		for (int i = geo.Count - 1; i >= 0; i--) _cells[--_offsets[BucketAt(i)]] = i;
+
+		int BucketAt(int i) => LatitudeRow(geo.LatRad[i]) * BucketLon + LongitudeColumn(geo.LngRad[i]);
 	}
 
 	/// <summary>球面点最近的格下标（3×3 桶内线性搜索）。</summary>
 	public int Nearest(Vector3 p)
 	{
-		var (by, bx) = BucketOf(p);
+		int by = LatitudeRow(MathF.Asin(Math.Clamp(p.Y, -1f, 1f)));
+		int bx = LongitudeColumn(MathF.Atan2(p.Z, p.X));
 		int best = -1;
 		float bestDistance = float.MaxValue;
 
@@ -39,8 +48,10 @@ public sealed class NearestCellIndex
 			for (int dx = -1; dx <= 1; dx++)
 			{
 				int x = (bx + dx + BucketLon) % BucketLon;
-				foreach (int cell in _buckets[y * BucketLon + x])
+				int bucket = y * BucketLon + x;
+				for (int i = _offsets[bucket]; i < _offsets[bucket + 1]; i++)
 				{
+					int cell = _cells[i];
 					float distance = (_dirs[cell] - p).LengthSquared();
 					if (distance < bestDistance) { bestDistance = distance; best = cell; }
 				}
@@ -66,27 +77,9 @@ public sealed class NearestCellIndex
 		return bestDistance <= maxJumpArc * maxJumpArc ? best : Nearest(p);
 	}
 
-	static int[][] BuildBuckets(Vector3[] dirs)
-	{
-		var buckets = new int[BucketLat * BucketLon][];
-		var lists = new List<int>[BucketLat * BucketLon];
-		for (int i = 0; i < lists.Length; i++) lists[i] = new List<int>(4);
+	static int LatitudeRow(float latitude)
+		=> Math.Clamp((int)((latitude + MathF.PI / 2f) / MathF.PI * BucketLat), 0, BucketLat - 1);
 
-		for (int i = 0; i < dirs.Length; i++)
-		{
-			var (by, bx) = BucketOf(dirs[i]);
-			lists[by * BucketLon + bx].Add(i);
-		}
-		for (int i = 0; i < lists.Length; i++) buckets[i] = lists[i].ToArray();
-		return buckets;
-	}
-
-	static (int by, int bx) BucketOf(Vector3 p)
-	{
-		float lat = MathF.Asin(Math.Clamp(p.Y, -1f, 1f));
-		float lon = MathF.Atan2(p.Z, p.X);
-		int by = Math.Clamp((int)((lat + MathF.PI / 2f) / MathF.PI * BucketLat), 0, BucketLat - 1);
-		int bx = Math.Clamp((int)((lon + MathF.PI) / MathF.Tau * BucketLon), 0, BucketLon - 1);
-		return (by, bx);
-	}
+	static int LongitudeColumn(float longitude)
+		=> Math.Clamp((int)((longitude + MathF.PI) / MathF.Tau * BucketLon), 0, BucketLon - 1);
 }

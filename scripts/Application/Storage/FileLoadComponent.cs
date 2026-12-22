@@ -13,7 +13,7 @@ public sealed class FileLoadComponent<TData>
 	public FileLoadComponent(IFileStorage<TData> storage, string gameRootDirectory)
 	{
 		_storage = storage ?? throw new ArgumentNullException(nameof(storage));
-		_gameRootDirectory = RootRelativePath.NormalizeRoot(gameRootDirectory);
+		_gameRootDirectory = RootRelativePath.NormalizeAbsolute(gameRootDirectory);
 	}
 
 	public TData Load(string relativePath, IFileImportObserver observer = null,

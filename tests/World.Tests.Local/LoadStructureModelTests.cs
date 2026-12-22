@@ -1,44 +1,48 @@
 using System;
 using System.Threading;
-using World.Application.Generation;
+using World.Application.Configuration;
 using World.Application.Pages;
 using World.Application.Storage;
+using World.Data.Configuration;
 using World.Data.Generation;
 
 namespace World.Tests;
 
 internal static class LoadStructureModelTests
 {
-	sealed class Store : IFileStorage<GenerationProfileCatalog>
+	sealed class Store : IFileStorage<ProfileCatalog<GenerationConfig>>
 	{
-		public GenerationProfileCatalog Import(string path, IFileImportObserver observer = null,
+		public ProfileCatalog<GenerationConfig> Import(string path, IFileImportObserver observer = null,
 			CancellationToken cancellation = default) => new();
-		public void Export(string path, GenerationProfileCatalog document) { }
+		public void Export(string path, ProfileCatalog<GenerationConfig> document) { }
 	}
 
 	sealed class Actions : IGenerationConfigPageActions
 	{
 		public int Starts;
-		public void StartGeneration(GenerationConfig config) => Starts++;
+		public void StartGeneration(GenerationConfig config)
+		{
+			Starts++;
+			if (Starts == 1) throw new InvalidOperationException("start failed");
+		}
 		public void BackToMainMenu() { }
 	}
 
 	public static void GenerationFailureReleasesGate()
 	{
 		var actions = new Actions();
-		var controller = new GenerationConfigController(new GenerationConfigSession(new Store(), "profiles.json", AppContext.BaseDirectory), actions);
+		var controller = new GenerationConfigController(new ConfigurationSession<GenerationConfig>(new Store(), "profiles.json", AppContext.BaseDirectory), actions);
 		Program.True(controller.PrepareGeneration(), "Initial generation must be allowed.");
 		controller.CommitGeneration();
-		Program.True(controller.IsStarting && actions.Starts == 1, "Pending generation must remain gated.");
-		controller.GenerationFailed(new InvalidOperationException("background failed"));
-		Program.True(!controller.IsStarting && controller.StatusIsError && controller.Status == "background failed",
-			"Background failure must release the gate and keep the error.");
+		Program.True(!controller.IsStarting && actions.Starts == 1 && controller.StatusIsError && controller.Status == "start failed",
+			"Failed navigation must release the gate and keep the error.");
 		Program.True(controller.PrepareGeneration(), "Failed generation must be retryable.");
 		controller.CommitGeneration();
-		Program.True(actions.Starts == 2, "Retry must start a new generation.");
+		controller.CommitGeneration();
+		Program.True(actions.Starts == 2 && controller.IsStarting && !controller.PrepareGeneration(), "Retry must start only one generation.");
 		controller.OnHidden();
-		controller.GenerationFailed(new InvalidOperationException("late failure"));
-		Program.True(!controller.PrepareGeneration() && !controller.StatusIsError,
-			"Late failure must not reopen a page that has exited.");
+		controller.CommitGeneration();
+		Program.True(!controller.PrepareGeneration() && !controller.StatusIsError && actions.Starts == 2,
+			"Late actions must not reopen a page that has exited.");
 	}
 }

@@ -11,6 +11,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\world.csproj" />
+    <None Update="Fixtures/lakes-v4.wmap" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

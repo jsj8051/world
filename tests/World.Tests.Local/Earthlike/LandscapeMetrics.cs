@@ -26,8 +26,7 @@ internal static class LandscapeMetrics
 
 	internal static float[] Density(WorldFacts facts)
 	{
-		var capacity = SettlementCapacityField.Build(facts.Ball, facts.FinalLand, facts.BiomeByCell,
-			facts.TemperatureC, facts.PrecipitationMm, facts.FinalDistToCoast, facts.SpatialIndex.NearestRiverDistHops);
+		var capacity = SettlementCapacityField.Build(facts.Ball, facts.EnvironmentByCell, facts.FinalDistToCoast, facts.WaterAccessByCell, facts.Rules);
 		double gridArea = SpatialScale.Of(facts.Ball).CellAreaKm2;
 		return Array.ConvertAll(capacity, c => (float)(c / gridArea));
 	}
@@ -67,7 +66,7 @@ internal static class LandscapeMetrics
 
 		double Area(int[] cells) => cells.Sum(i => area[i]);
 		double Largest(bool[] mask) => regions.Components(mask).Select(Area).DefaultIfEmpty().Max();
-		double ocean = Largest(Array.ConvertAll(land, v => !v));
+		double ocean = Largest(land.Select(v => !v).ToArray());
 		int islets = regions.Components(land).Count(c => c.Length == 1);
 		double median = WeightedQuantile.InPlace(relief, 0.5) ?? 0;
 		double rangeKm = regions.Components(ranges).Select(c => SpanEstimate(facts, c)).DefaultIfEmpty().Max();

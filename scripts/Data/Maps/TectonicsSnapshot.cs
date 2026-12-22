@@ -177,6 +177,13 @@ internal sealed class FinalBoundarySnapshot
 	public NullableFloat64Snapshot NormalKmPerMa { get; }
 	public NullableFloat64Snapshot ShearKmPerMa { get; }
 
+	internal static ConvergenceKind StaticConvergence(BoundaryKind kind, CrustType a, CrustType b)
+	{
+		if (kind != BoundaryKind.Convergent) return default;
+		return a == CrustType.Continental && b == CrustType.Continental
+			? Data.ConvergenceKind.Collision : Data.ConvergenceKind.Subduction;
+	}
+
 	public FinalBoundarySnapshot(IEnumerable<CrustType> sideTypeA, IEnumerable<CrustType> sideTypeB,
 		IEnumerable<ConvergenceKind> convergenceKind, NullableFloat64Snapshot normalKmPerMa, NullableFloat64Snapshot shearKmPerMa)
 	{
@@ -223,9 +230,11 @@ internal sealed class TectonicInfluenceSnapshot
 	{
 		MapGeologyWire.ToTectonicChannel(Channel);
 		string location = "tectonics.channels." + Channel;
+		string distancePath = location + ".distanceKm";
+		string sourceIndexPath = location + ".sourceIndex";
 		int expected = Sources.Count == 0 ? 0 : cellCount;
-		MapStructure.Length(DistanceKm.Count, expected, location + ".distanceKm");
-		MapStructure.Length(SourceIndex.Count, expected, location + ".sourceIndex");
+		MapStructure.Length(DistanceKm.Count, expected, distancePath);
+		MapStructure.Length(SourceIndex.Count, expected, sourceIndexPath);
 		for (int i = 0; i < Sources.Count; i++)
 		{
 			TectonicSourceSnapshot source = Sources[i];
@@ -239,10 +248,10 @@ internal sealed class TectonicInfluenceSnapshot
 		for (int i = 0; i < expected; i++)
 		{
 			int sourceIndex = SourceIndex[i];
-			MapStructure.Index(sourceIndex, Sources.Count, location + ".sourceIndex", allowMissing: true, index: i);
+			MapStructure.Index(sourceIndex, Sources.Count, sourceIndexPath, allowMissing: true, index: i);
 			float distance = DistanceKm[i];
 			MapStructure.Require(!float.IsNaN(distance) && distance >= 0 && (sourceIndex == -1 || float.IsFinite(distance)),
-				location + ".distanceKm", "Referenced distances must be finite and nonnegative; missing sources also allow positive infinity.", index: i);
+				distancePath, "Referenced distances must be finite and nonnegative; missing sources also allow positive infinity.", index: i);
 		}
 	}
 }
@@ -288,7 +297,7 @@ internal sealed class TectonicsSnapshot
 		PlateBoundaries.Validate(cellCount, Plates.Count, PlateOfCell);
 		BoundaryFields.Validate(PlateBoundaries.Edges.Count);
 		FinalBoundary.Validate(PlateBoundaries.Edges.Count);
-		MapStructure.Length(Channels.Count, 6, "tectonics.channels");
+		MapStructure.Length(Channels.Count, MapPackageFormat.ChannelNames.Length, "tectonics.channels");
 		var seenChannels = new HashSet<TectonicChannel>();
 		for (int i = 0; i < Channels.Count; i++)
 		{

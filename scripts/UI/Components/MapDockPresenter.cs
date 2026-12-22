@@ -4,61 +4,80 @@ using World.Render;
 
 namespace World.UI.Components;
 
-/// <summary>将地图模式状态绑定到地图坞；页面退出时释放绑定。</summary>
+/// <summary>按钮跟随玩家选择，标题和图例跟随已经提交的地图。折叠时也能看到准备进度。</summary>
 public sealed class MapDockPresenter : IDisposable
 {
 	readonly MapDock _dock;
 	readonly MapModeController _modes;
+	readonly MapZoomController _zoom;
+	readonly IMapRenderStatusSource _rendering;
+	MapMode _displayed;
+	MapLegend _legend;
 	bool _disposed;
-	string[] _parameterOptions;
-	string[] _variantOptions;
-	int _modeIndex = -1;
 
-	public MapDockPresenter(MapDock dock, MapModeController modes)
+	public MapDockPresenter(MapDock dock, MapModeController modes, MapZoomController zoom, IMapRenderStatusSource rendering)
 	{
 		_dock = dock ?? throw new ArgumentNullException(nameof(dock));
 		_modes = modes ?? throw new ArgumentNullException(nameof(modes));
+		_zoom = zoom ?? throw new ArgumentNullException(nameof(zoom));
+		_rendering = rendering ?? throw new ArgumentNullException(nameof(rendering));
 		_dock.BindModes(_modes.Modes.Select(mode => mode.Name).ToArray());
-		_dock.ModeSelected += SelectMode;
-		_dock.ParameterSelected += SelectParameter;
-		_dock.VariantSelected += SelectVariant;
-		_modes.Changed += Refresh;
-		Refresh();
+		_dock.ModeSelected += _modes.SelectMode;
+		_dock.ParameterSelected += _modes.SelectParameter;
+		_dock.VariantSelected += _modes.SelectVariant;
+		_modes.Changed += RefreshOptions;
+		_zoom.Changed += UpdateLegend;
+		_rendering.StatusChanged += RefreshStatus;
+		RefreshOptions();
+		UpdateLegend(_zoom.Current);
 	}
 
-	void SelectMode(int index) => _modes.SelectMode(index);
-	void SelectParameter(int index) => _modes.SelectParameter(index);
-	void SelectVariant(int index) => _modes.SelectVariant(index);
-
-	void Refresh()
+	void RefreshOptions()
 	{
 		var mode = _modes.Current;
-		var parameters = mode.ParameterOptions?.ToArray();
-		var variants = mode.VariantOptions?.ToArray();
-		bool modeChanged = _modeIndex != _modes.CurrentIndex;
-		_dock.SetMode(_modes.CurrentIndex);
-		if (modeChanged || !SameOptions(_variantOptions, variants))
-			_dock.SetVariantOptions(variants, mode.VariantIndex);
-		else _dock.SetVariant(mode.VariantIndex);
-		if (modeChanged || !SameOptions(_parameterOptions, parameters))
-			_dock.SetParameterOptions(parameters, mode.ParameterIndex);
-		else _dock.SetParameter(mode.ParameterIndex);
-		_parameterOptions = parameters;
-		_variantOptions = variants;
-		_modeIndex = _modes.CurrentIndex;
-		_dock.SetLegend(mode.ScaleCaption);
+		var parameters = mode.ParameterOptions;
+		var variants = mode.VariantOptions;
+		_dock.SetOptions(_modes.CurrentIndex, mode.ParameterLabel, parameters, mode.ParameterIndex,
+			mode.VariantLabel, variants, mode.VariantIndex);
 	}
 
-	static bool SameOptions(string[] left, string[] right)
-		=> ReferenceEquals(left, right) || (left != null && right != null && left.SequenceEqual(right));
+	void RefreshStatus()
+	{
+		if (_rendering.Status.Stage == MapRenderStage.Stopped) return;
+		if (_rendering.Status.Displayed != _displayed) UpdateLegend(_zoom.Current);
+		else UpdateSummary();
+	}
+
+	void UpdateLegend(MapZoomLevel level)
+	{
+		_displayed = _rendering.Status.Displayed;
+		_legend = _displayed?.LegendAt(level);
+		string zoom = level switch { MapZoomLevel.Near => "近景", MapZoomLevel.Far => "远景", _ => "中景" };
+		_dock.SetHeading(_displayed == null ? "地图" : $"地图  /  {_displayed.DisplayName}", zoom, _legend);
+		UpdateSummary();
+	}
+
+	void UpdateSummary()
+	{
+		var status = _rendering.Status;
+		_dock.SetSummary(status.Stage switch
+		{
+			MapRenderStage.Queued or MapRenderStage.PreparingSurface => $"正在准备{status.Requested.DisplayName}…",
+			MapRenderStage.PreparingLayers => $"正在绘制{status.Requested.Name}图层…",
+			MapRenderStage.Failed => $"{status.Requested.DisplayName}加载失败，请切换地图后重试",
+			_ => _legend?.Summary ?? ""
+		});
+	}
 
 	public void Dispose()
 	{
 		if (_disposed) return;
 		_disposed = true;
-		_modes.Changed -= Refresh;
-		_dock.ModeSelected -= SelectMode;
-		_dock.ParameterSelected -= SelectParameter;
-		_dock.VariantSelected -= SelectVariant;
+		_modes.Changed -= RefreshOptions;
+		_zoom.Changed -= UpdateLegend;
+		_rendering.StatusChanged -= RefreshStatus;
+		_dock.ModeSelected -= _modes.SelectMode;
+		_dock.ParameterSelected -= _modes.SelectParameter;
+		_dock.VariantSelected -= _modes.SelectVariant;
 	}
 }

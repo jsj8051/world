@@ -14,7 +14,7 @@ internal sealed class GameMapCatalog : IGeographyMapCatalog
 
 	internal GameMapCatalog(string gameRootDirectory, string relativeDirectory)
 	{
-		_gameRootDirectory = RootRelativePath.NormalizeRoot(gameRootDirectory);
+		_gameRootDirectory = RootRelativePath.NormalizeAbsolute(gameRootDirectory);
 		_relativeDirectory = RootRelativePath.Normalize(relativeDirectory);
 	}
 
@@ -31,7 +31,8 @@ internal sealed class GameMapCatalog : IGeographyMapCatalog
 		{
 			string relativePath = RootRelativePath.Normalize(_relativeDirectory + "/" + Path.GetFileName(path));
 			string fullPath = RootRelativePath.Resolve(_gameRootDirectory, relativePath);
-			candidates.Add(new MapPackageCandidate(relativePath, MapPackageProbe.Probe(fullPath)));
+			var probe = MapPackageProbe.Probe(fullPath);
+			if (probe.Status != MapProbeStatus.Unsupported) candidates.Add(new MapPackageCandidate(relativePath, probe));
 		}
 		return candidates;
 	}

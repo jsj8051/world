@@ -1,5 +1,4 @@
 using System;
-using System.Threading.Tasks;
 using Godot;                 // 仅 Vector3 结构体（纯值类型）
 using World.Data;
 using World.H3Grid;
@@ -8,32 +7,22 @@ using World.Utils;
 namespace World.Logic;
 
 /// <summary>
-/// 陆面基底：常量基线 + 三档变化场 + 自由板偏置（<see cref="FreeboardOps"/>）。采样方向先被陆面域扭曲推开，
+/// 陆面基底：常量基线 + 三档变化场 + 自由板偏置（<see cref="ContinentalMargin"/>）。采样方向先被陆面域扭曲推开，
 /// 近岸再按 |高度 − 海面| 叠一层细节扭曲（让海岸不再沿 Voronoi 边界走直线）。只对陆壳格计算。
 /// 同时给出大尺度场在采样方向上的值——它是“有多深入大陆”的判据，盾状台地要用。
 /// </summary>
-public static class LandFieldOps
+internal static class LandFieldOps
 {
-	/// <summary>结果。<c>HeightM</c>：陆面基底（仅陆壳格有值）；<c>Inland</c>：大尺度场在陆面采样方向上的值。</summary>
-	public readonly struct Field
-	{
-		public readonly float[] HeightM;
-		public readonly float[] Inland;
+	// 群岛只让区域尺度的隆起露出浅海，避免大陆级长波将相邻岛群连成整片。
+	const float IslandGroupWavelengthKm = 2400f;
 
-		internal Field(float[] heightM, float[] inland)
-		{
-			HeightM = heightM;
-			Inland = inland;
-		}
-	}
+	/// <summary>结果。<c>HeightM</c>：陆面基底（仅陆壳格有值）；<c>Inland</c>：大尺度场在陆面采样方向上的值。</summary>
+	internal readonly record struct Field(float[] HeightM, float[] Inland);
 
 	/// <summary>铺陆面基底（只写陆壳格；非陆壳格留 0）。</summary>
 	/// <param name="baseM">陆面基线（米；已按布局档调整过）。</param>
-	public static Field Build(Ball ball, int seed, TerrainSpec spec, bool[] continental, float baseM)
-		=> Build(ball, seed, spec, continental, baseM, null, null);
-
 	internal static Field Build(Ball ball, int seed, TerrainSpec spec, bool[] continental, float baseM,
-		ContinentalMargin margin, float? seaLevelM)
+		ContinentalMargin margin, float seaM, ContinentLayout layout)
 	{
 		if (ball == null) throw new ArgumentNullException(nameof(ball));
 		if (spec == null) throw new ArgumentNullException(nameof(spec));
@@ -44,12 +33,14 @@ public static class LandFieldOps
 			throw new ArgumentException($"陆壳掩码长度 {continental.Length} ≠ 格数 {n}", nameof(continental));
 
 		var dirs = ball.CellDirs;
-		float seaM = seaLevelM ?? spec.SeaLevelM;
 		double minWavelengthKm = 3.0 * SpatialScale.Of(ball).NeighborCenterKm;
 
+		float wavelength = layout == ContinentLayout.Archipelago
+			? Math.Min(spec.LargeWavelengthKm, Math.Max(IslandGroupWavelengthKm, (float)minWavelengthKm))
+			: spec.LargeWavelengthKm;
 		var large = new SphericalFbmNoise(
-			SeedDerivation.Derive(seed, SeedDerivation.Terrain_Large), spec.LargeWavelengthKm,
-			NoiseSampling.ClampOctaves(spec.LargeOctaves, spec.LargeWavelengthKm, minWavelengthKm));
+			SeedDerivation.Derive(seed, SeedDerivation.Terrain_Large), wavelength,
+			NoiseSampling.ClampOctaves(spec.LargeOctaves, wavelength, minWavelengthKm));
 		var medium = new SphericalFbmNoise(
 			SeedDerivation.Derive(seed, SeedDerivation.Terrain_Medium), spec.MediumWavelengthKm,
 			NoiseSampling.ClampOctaves(spec.MediumOctaves, spec.MediumWavelengthKm, minWavelengthKm));
@@ -69,12 +60,11 @@ public static class LandFieldOps
 
 		var landHeight = new float[n];
 		var inland = new float[n];
-		float[] freeboard = margin == null ? FreeboardOps.Build(ball, spec, continental) : null;
-		Parallel.For(0, n, i =>
+		BackgroundParallelism.ForEachIndex(n, i =>
 		{
 			if (!continental[i]) return;
 			Vector3 q = landWarp.Apply(dirs[i]);
-			float lift = margin?.FreeboardAt(spec, i) ?? freeboard[i];
+			float lift = margin?.FreeboardAt(spec, i) ?? 0f;
 			float h = SampleLand(spec, baseM, large, medium, detail, q) + lift;
 			if (spec.CoastWarpKm > 0f)
 			{

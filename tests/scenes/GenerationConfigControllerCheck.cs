@@ -1,22 +1,23 @@
 using System;
 using System.Threading;
 using World.Application.Components;
-using World.Application.Generation;
+using World.Application.Configuration;
 using World.Application.Pages;
 using World.Application.Storage;
+using World.Data.Configuration;
 using World.Data.Generation;
 
 namespace World.Tests;
 
 internal static class GenerationConfigControllerCheck
 {
-	sealed class Store : IFileStorage<GenerationProfileCatalog>
+	sealed class Store : IFileStorage<ProfileCatalog<GenerationConfig>>
 	{
 		internal int Saves;
 		internal bool FailWrites;
-		public GenerationProfileCatalog Import(string path, IFileImportObserver observer = null, CancellationToken cancellation = default)
+		public ProfileCatalog<GenerationConfig> Import(string path, IFileImportObserver observer = null, CancellationToken cancellation = default)
 			=> new();
-		public void Export(string path, GenerationProfileCatalog catalog)
+		public void Export(string path, ProfileCatalog<GenerationConfig> catalog)
 		{
 			if (FailWrites) throw new InvalidOperationException("Test store failure");
 			catalog.Validate();
@@ -49,7 +50,7 @@ internal static class GenerationConfigControllerCheck
 		}
 
 		var store = new Store();
-		var session = new GenerationConfigSession(store, "profiles.json", AppContext.BaseDirectory);
+		var session = new ConfigurationSession<GenerationConfig>(store, "profiles.json", AppContext.BaseDirectory);
 		var actions = new Actions();
 		var controller = new GenerationConfigController(session, actions);
 		int notifications = 0;
@@ -70,14 +71,13 @@ internal static class GenerationConfigControllerCheck
 		controller.UpdateDraft(new GenerationConfig { Seed = 456 });
 		controller.SaveProfile("Second", true);
 		Guid secondId = controller.SelectedProfileId.Value;
-		Require(controller.Profiles.Length == 2 && firstId != secondId, "Save As must create a separate profile.");
-		Require(controller.TrySelectProfile(firstId) == ProfileSelectOutcome.ConfirmationRequired,
-			"Dirty selection must request confirmation.");
-		Require(controller.TrySelectProfile(firstId) == ProfileSelectOutcome.ConfirmationRequired,
-			"Requesting confirmation must not change the draft or selection.");
+		Require(controller.Profiles.Count == 2 && firstId != secondId, "Save As must create a separate profile.");
+		var library = new ProfileLibraryController(controller, () => true, () => { });
+		library.Select(0);
+		Require(library.Confirmation?.ProfileId == firstId, "Dirty selection must request confirmation.");
 		Require(controller.Draft.Seed == 456 && controller.SelectedProfileId == secondId,
 			"Pending confirmation must preserve the draft and selected profile.");
-		controller.LoadProfile(firstId);
+		library.Confirm();
 		Require(controller.Draft.Seed == 123 && controller.SelectedProfileId == firstId,
 			"Confirmed load must select the requested profile.");
 		controller.RenameSelectedProfile("Renamed");
@@ -88,7 +88,7 @@ internal static class GenerationConfigControllerCheck
 		store.FailWrites = false;
 
 		controller.DeleteProfile(firstId);
-		Require(controller.Profiles.Length == 1 && session.Applied.Seed == 123, "Deleting a profile must preserve applied configuration.");
+		Require(controller.Profiles.Count == 1 && session.Applied.Seed == 123, "Deleting a profile must preserve applied configuration.");
 		controller.ResetDraft();
 		Require(controller.Draft.Seed == 42 && session.Applied.Seed == 123, "Reset must change only the draft.");
 		Require(!controller.UpdateDraft(new GenerationConfig { PlateCount = -1 }) && controller.StatusIsError,

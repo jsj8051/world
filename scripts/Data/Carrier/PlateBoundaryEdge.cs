@@ -26,10 +26,4 @@ public readonly struct PlateBoundaryEdge
 
 	/// <summary>该格是不是这条边的一端。</summary>
 	public bool Contains(int cell) => cell == CellA || cell == CellB;
-
-	/// <summary>另一端格号。入参必须是本边的一端。</summary>
-	public int OtherCell(int cell) => cell == CellA ? CellB : CellA;
-
-	/// <summary>另一端的板块号。入参必须是本边的一端。</summary>
-	public int OtherPlate(int cell) => cell == CellA ? PlateB : PlateA;
 }

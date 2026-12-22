@@ -26,11 +26,11 @@ internal static class MapBrowserControllerTests
 		controller.Tick(0.1);
 		Program.True(presentation.BeginCalls == 0 && presentation.TickCalls == 0, "Loading must not touch the presentation.");
 
-		flow.Outcome = BrowseOutcome.Succeeded(Source.Value);
+		flow.Outcome = LoadOutcome<ImportedWorldFactsSource>.Succeeded(Source.Value);
 		controller.Tick(0.2);
 		Program.True(controller.State == MapBrowserState.Building && controller.IsBusy && flow.DisposeCalls == 1,
 			"Successful loading must release the flow and enter Building.");
-		Program.True(controller.Title == Source.Value.Snapshot.Manifest.Title
+		Program.True(controller.Title == Source.Value.Title
 			&& controller.CellCount == Source.Value.Facts.Ball.CellIds.Length, "Source metadata must reach the page.");
 		Program.True(ReferenceEquals(presentation.Source, Source.Value) && presentation.BeginCalls == 1
 			&& presentation.StepCalls == 0 && presentation.TickCalls == 0, "Success must only Begin, without building or ticking that frame.");
@@ -51,7 +51,7 @@ internal static class MapBrowserControllerTests
 	public static void ReadFailureStopsPolling()
 	{
 		var failure = new LoadFailure("ReadError", "decode", "broken package");
-		var flow = new FakeFlow { Outcome = BrowseOutcome.Failed(failure) };
+		var flow = new FakeFlow { Outcome = LoadOutcome<ImportedWorldFactsSource>.Failed(failure) };
 		var presentation = new FakePresentation();
 		using var controller = new MapBrowserController("broken.wmap", flow);
 		controller.Start(presentation);
@@ -59,7 +59,7 @@ internal static class MapBrowserControllerTests
 		Program.True(controller.State == MapBrowserState.Failed && !controller.IsBusy
 			&& ReferenceEquals(controller.Failure, failure) && controller.Stage.Contains(failure.Code)
 			&& controller.Stage.Contains(failure.Message) && flow.DisposeCalls == 1 && presentation.StopCalls == 1, "Read failure details must survive and release the flow.");
-		flow.Outcome = BrowseOutcome.Succeeded(Source.Value);
+		flow.Outcome = LoadOutcome<ImportedWorldFactsSource>.Succeeded(Source.Value);
 		controller.Tick(0.1);
 		Program.True(flow.PollCalls == 1 && presentation.BeginCalls == 0 && presentation.TickCalls == 0,
 			"Failed controller must ignore a late successful result.");
@@ -88,7 +88,7 @@ internal static class MapBrowserControllerTests
 	{
 		foreach (bool duringBegin in new[] { true, false })
 		{
-			var flow = new FakeFlow { Outcome = BrowseOutcome.Succeeded(Source.Value) };
+			var flow = new FakeFlow { Outcome = LoadOutcome<ImportedWorldFactsSource>.Succeeded(Source.Value) };
 			var presentation = new FakePresentation { ThrowOnBegin = duringBegin, ThrowOnStep = !duringBegin };
 			using var controller = new MapBrowserController("sample.wmap", flow);
 			controller.Start(presentation);
@@ -118,7 +118,7 @@ internal static class MapBrowserControllerTests
 			else controller.Dispose();
 			int polls = flow.PollCalls;
 			int progressReads = flow.ProgressReads;
-			flow.Outcome = BrowseOutcome.Succeeded(Source.Value);
+			flow.Outcome = LoadOutcome<ImportedWorldFactsSource>.Succeeded(Source.Value);
 			flow.Progress.Enqueue(WorkSignal.Unit("late", "late progress", 1, 1));
 			controller.Tick(0.1);
 			controller.Dispose();
@@ -133,7 +133,7 @@ internal static class MapBrowserControllerTests
 	{
 		foreach (bool ready in new[] { false, true })
 		{
-			var flow = new FakeFlow { Outcome = BrowseOutcome.Succeeded(Source.Value) };
+			var flow = new FakeFlow { Outcome = LoadOutcome<ImportedWorldFactsSource>.Succeeded(Source.Value) };
 			var presentation = new FakePresentation { BuildDone = ready };
 			using var controller = new MapBrowserController("sample.wmap", flow);
 			controller.Start(presentation);
@@ -163,7 +163,7 @@ internal static class MapBrowserControllerTests
 		Program.True(controller.State == MapBrowserState.Loading && controller.Stage == "decoded blocks"
 			&& controller.ProgressStep == 3 && controller.ProgressTotal == 10 && notifications == 2,
 			"Loading must drain progress, keep the latest unit, ignore JobCompleted, and notify observers.");
-		flow.Outcome = BrowseOutcome.Succeeded(Source.Value);
+		flow.Outcome = LoadOutcome<ImportedWorldFactsSource>.Succeeded(Source.Value);
 		controller.Tick(0.1);
 		Program.True(controller.Stage == "装配地图画面" && controller.ProgressStep == 0 && controller.ProgressTotal == 7,
 			"Success must announce the building phase and reset loading progress to the build total.");
@@ -179,7 +179,7 @@ internal static class MapBrowserControllerTests
 
 	public static void AbandonedFlowClosesWithoutBuilding()
 	{
-		var flow = new FakeFlow { Outcome = BrowseOutcome.Abandoned };
+		var flow = new FakeFlow { Outcome = LoadOutcome<ImportedWorldFactsSource>.Abandoned };
 		var presentation = new FakePresentation();
 		using var controller = new MapBrowserController("sample.wmap", flow);
 		controller.Start(presentation);
@@ -200,7 +200,7 @@ internal static class MapBrowserControllerTests
 
 	sealed class FakeFlow : IMapBrowseFlow
 	{
-		public BrowseOutcome Outcome = BrowseOutcome.Running;
+		public LoadOutcome<ImportedWorldFactsSource> Outcome = LoadOutcome<ImportedWorldFactsSource>.Running;
 		public readonly Queue<WorkSignal> Progress = new();
 		public string Path;
 		public int StartCalls, PollCalls, DisposeCalls, ProgressReads;
@@ -211,7 +211,7 @@ internal static class MapBrowserControllerTests
 			Path = path;
 			if (ThrowOnStart) throw new InvalidOperationException("flow failed");
 		}
-		public BrowseOutcome Poll()
+		public LoadOutcome<ImportedWorldFactsSource> Poll()
 		{
 			PollCalls++;
 			if (ThrowOnPoll) throw new InvalidOperationException("flow failed");
